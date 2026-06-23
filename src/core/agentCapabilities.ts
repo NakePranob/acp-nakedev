@@ -33,6 +33,7 @@ export function resolveUiFeatures(
   session: ActiveSessionInfo | null,
   agentCaps?: { promptCapabilities?: PromptCapabilities | null },
   connected = false,
+  hermesSkillCount = 0,
 ): UiFeatureFlags {
   const hasConfigModel = Boolean(
     session?.configOptions?.some((o) => o.category === 'model' && o.type === 'select'),
@@ -44,23 +45,24 @@ export function resolveUiFeatures(
   const hasCommands = Boolean(session?.availableCommands?.length);
   const hermes = Boolean(agent.hermesCompat);
 
-  const modelViaCommand = hermes && !hasConfigModel;
+  const modelViaCommand = hermes && connected && !hasConfigModel;
   const showModel = hasConfigModel || modelViaCommand;
   const showProvider = modelViaCommand;
   const showEditMode = hasConfigMode || hasLegacyModes;
-  const showSkills = hermes;
-  const showTools = showSkills || hasCommands || hermes;
+  const showSkills = hermes && hermesSkillCount > 0;
+  const showTools = showSkills || hasCommands;
 
   const promptCaps = agentCaps?.promptCapabilities;
-  const attach =
-    !connected && hermes
+  const attach = connected
+    ? {
+        image: Boolean(promptCaps?.image),
+        audio: Boolean(promptCaps?.audio),
+        textFile: Boolean(promptCaps?.embeddedContext),
+        binaryFile: true,
+      }
+    : hermes
       ? { image: true, audio: false, textFile: true, binaryFile: true }
-      : {
-          image: Boolean(promptCaps?.image),
-          audio: Boolean(promptCaps?.audio),
-          textFile: Boolean(promptCaps?.embeddedContext),
-          binaryFile: true,
-        };
+      : { image: false, audio: false, textFile: false, binaryFile: false };
 
   return {
     showModel,

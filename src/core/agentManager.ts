@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process';
-import { getHermesSpawnEnv, resolveAgentCommand } from '../utils/hermesPath';
+import { getAgentSpawnEnv, resolveAgentCommand } from '../utils/hermesPath';
 import { log, logError } from '../utils/logger';
 
 export interface AgentConfig {
@@ -18,9 +18,9 @@ export class AgentManager {
     this.kill();
 
     const command = resolveAgentCommand(config.command, Boolean(config.hermesCompat));
-    const spawnEnv = { ...getHermesSpawnEnv(), ...config.env };
+    const spawnEnv = { ...getAgentSpawnEnv(), ...config.env };
 
-    log(`Spawning: ${command} ${config.args.join(' ')}`);
+    log(`Spawning agent: ${command} ${config.args.join(' ')}`);
 
     const child =
       process.platform === 'win32'
@@ -39,16 +39,16 @@ export class AgentManager {
     child.stderr?.on('data', (data: Buffer) => {
       const line = data.toString().trim();
       if (line) {
-        log(`[hermes stderr] ${line}`);
+        log(`[agent stderr] ${line}`);
       }
     });
 
     child.on('error', (error) => {
-      logError('Hermes process error', error);
+      logError('Agent process error', error);
     });
 
     child.on('close', (code, signal) => {
-      log(`Hermes exited (code=${code}, signal=${signal})`);
+      log(`Agent exited (code=${code}, signal=${signal})`);
       this.process = null;
       this.onProcessExit?.(code, signal);
     });
@@ -75,7 +75,7 @@ export class AgentManager {
         }
       }, 5000);
     } catch (error) {
-      logError('Failed to kill Hermes process', error);
+      logError('Failed to kill agent process', error);
     }
     this.process = null;
   }

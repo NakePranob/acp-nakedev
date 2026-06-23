@@ -68,17 +68,21 @@ export function resolveAttachCapabilities(
   promptCaps: PromptCapabilities | null | undefined,
   connected: boolean,
 ): AttachCapabilities {
+  if (connected && promptCaps) {
+    const embedded = Boolean(promptCaps.embeddedContext);
+    return {
+      image: Boolean(promptCaps.image),
+      audio: Boolean(promptCaps.audio),
+      textFile: embedded,
+      binaryFile: true,
+    };
+  }
+
   if (!connected && agent.hermesCompat) {
     return { image: true, audio: false, textFile: true, binaryFile: true };
   }
 
-  const embedded = Boolean(promptCaps?.embeddedContext);
-  return {
-    image: Boolean(promptCaps?.image),
-    audio: Boolean(promptCaps?.audio),
-    textFile: embedded,
-    binaryFile: true,
-  };
+  return { image: false, audio: false, textFile: false, binaryFile: false };
 }
 
 export function summarizeAttachments(attachments: PendingAttachment[]): string {

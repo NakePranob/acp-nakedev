@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
 import { EXTENSION_DISPLAY_NAME } from '../constants';
+import { getLogTraffic } from '../core/extensionConfig';
 
 let channel: vscode.OutputChannel | undefined;
 
@@ -21,8 +22,7 @@ export function logError(message: string, error?: unknown): void {
 }
 
 export function logTraffic(direction: 'send' | 'recv', payload: unknown): void {
-  const config = vscode.workspace.getConfiguration('hermes');
-  if (!config.get<boolean>('logTraffic', false)) {
+  if (!getLogTraffic()) {
     return;
   }
   getLogChannel().appendLine(`[traffic:${direction}] ${JSON.stringify(payload)}`);

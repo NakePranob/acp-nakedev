@@ -13,7 +13,7 @@ hermes model   # configure provider credentials
 hermes acp --check
 ```
 
-2. Open a workspace folder in Cursor (agents need a working directory).
+2. Open a workspace folder (agents need a working directory).
 
 ## Development
 
@@ -24,7 +24,7 @@ npm test
 npm run lint
 ```
 
-Press **F5** in Cursor to launch an Extension Development Host.
+Press **F5** in VS Code or Cursor to launch an Extension Development Host.
 
 ## Usage
 
@@ -38,12 +38,12 @@ Press **F5** in Cursor to launch an Extension Development Host.
 | Control | Description |
 |---------|-------------|
 | **Session** | Short session id — opens session picker (new, resume, paginated list, fork) |
-| **Provider / Model** | Hermes models from `~/.hermes/provider_models_cache.json`; changes via `/model` |
+| **Provider / Model** | From ACP `session/config` when available; Hermes falls back to `/model` |
 | **Mode** | Edit permission mode (Default / Accept Edits / Don't Ask) |
 | **Stop** | Cancels the current turn (`session/cancel`) |
 | **@** | Attach workspace files via autocomplete in the prompt |
-| **/** | Slash commands from ACP + skills from `hermes skills list` |
-| **Paste image** | Sends image blocks in the next prompt |
+| **/** | Slash commands from ACP `availableCommands` (+ Hermes skills when applicable) |
+| **Paste image** | When agent advertises image prompt capabilities |
 
 ### Commands
 
@@ -52,57 +52,61 @@ Press **F5** in Cursor to launch an Extension Development Host.
 | `ACP Nakedev: Pick Session` | New, resume, fork, disconnect, or log out |
 | `ACP Nakedev: Fork Session` | Fork the current session |
 | `ACP Nakedev: Cancel Turn` | Stop the running agent turn |
-| `ACP Nakedev: Switch Agent` | Change `acp.activeAgent` (multi-agent) |
+| `ACP Nakedev: Switch Agent` | Change `acpNakedev.activeAgent` (multi-agent) |
 | `ACP Nakedev: Log Out Agent` | ACP `logout` + disconnect |
 | `ACP Nakedev: Settings` | Quick settings menu |
 | `ACP Nakedev: Show Log` | ACP traffic / extension log |
 
 ### MCP & tools
 
-- Hermes loads MCP from **`~/.hermes/config.yaml`** — Cursor's `.cursor/mcp.json` is **not** forwarded by default.
-- Set `forwardMcp: true` on an `acp.agents` entry to opt in for non-Hermes agents.
+- Hermes loads MCP from **`~/.hermes/config.yaml`** — IDE MCP is **not** forwarded by default for Hermes.
+- Set `forwardMcp: true` on an `acpNakedev.agents` entry to forward IDE MCP config (auto-detects `.cursor/mcp.json`, `.vscode/mcp.json`).
 - Tool activity appears as compact status cards with optional diff previews.
 - Permission requests can show a diff preview before you approve.
 
-### Multi-agent (`acp.*`)
+### Multi-agent (`acpNakedev.*`)
 
-Fresh installs include the same agent presets as [ACP Client](https://marketplace.visualstudio.com/items?itemName=formulahendry.acp-client) (Copilot, Claude, Gemini, Codex, OpenCode, …) plus built-in Hermes. Remove or edit entries in **Manage Agents** or `acp.agents`.
+Fresh installs include the same agent presets as [ACP Client](https://marketplace.visualstudio.com/items?itemName=formulahendry.acp-client) (Copilot, Claude, Gemini, Codex, OpenCode, …) plus built-in Hermes.
 
 ```json
 {
-  "acp.activeAgent": "hermes",
-  "acp.agents": [
+  "acpNakedev.activeAgent": "hermes",
+  "acpNakedev.agents": [
     {
-      "id": "other-agent",
-      "displayName": "Other ACP Agent",
-      "command": "/path/to/agent",
-      "args": ["acp"],
-      "hermesCompat": false,
+      "id": "opencode",
+      "displayName": "OpenCode",
+      "command": "npx",
+      "args": ["opencode-ai@latest", "acp"],
       "forwardMcp": true
     }
   ]
 }
 ```
 
-The built-in Hermes agent uses `hermes.path`, `hermes.args`, and `hermes.cwd`.
+The built-in Hermes agent uses `hermes.path` and `hermes.args`.
 
 ### Settings
 
 | Setting | Default | Description |
 |---------|---------|-------------|
-| `hermes.path` | `hermes` | Hermes executable (auto-resolves `~/.local/bin/hermes`) |
-| `hermes.cwd` | *(workspace)* | Session working directory |
-| `hermes.autoApprovePermissions` | `false` | Auto-approve ACP permission requests |
-| `hermes.showThoughts` | `false` | Show thinking in a collapsible block |
-| `hermes.openWrittenFiles` | `false` | Open files after `fs.writeTextFile` |
-| `hermes.logTraffic` | `false` | Log JSON-RPC to output channel |
-| `acp.activeAgent` | `hermes` | Active agent id |
-| `acp.agents` | *(10 presets)* | ACP agents (Copilot, Claude, Gemini, …) plus built-in Hermes |
+| `hermes.path` | `hermes` | Hermes executable (built-in agent only) |
+| `hermes.args` | `["acp"]` | Arguments for built-in Hermes |
+| `acpNakedev.defaultWorkingDirectory` | `""` | Session working directory |
+| `acpNakedev.autoApprovePermissions` | `false` | Auto-approve ACP permission requests |
+| `acpNakedev.showThoughts` | `false` | Show thinking in a collapsible block |
+| `acpNakedev.openWrittenFiles` | `false` | Open files after `fs.writeTextFile` |
+| `acpNakedev.logTraffic` | `false` | Log JSON-RPC to output channel |
+| `acpNakedev.mcpConfigPath` | `""` | IDE MCP JSON path (empty = auto-detect) |
+| `acpNakedev.restrictFileAccessToWorkspace` | `true` | Limit ACP fs to workspace roots |
+| `acpNakedev.activeAgent` | `hermes` | Active agent id |
+| `acpNakedev.agents` | *(10 presets)* | Extra ACP agents |
+
+Legacy `hermes.cwd`, `hermes.autoApprovePermissions`, `acp.agents`, and `acp.activeAgent` are still read but deprecated.
 
 ## Architecture
 
 ```
-Cursor Extension (ACP Client)
+VS Code / Cursor Extension
   ├── spawns agent subprocess (default: hermes acp)
   ├── JSON-RPC over stdio (@agentclientprotocol/sdk)
   ├── handlers: fs, terminal, permissions, elicitation
@@ -121,8 +125,8 @@ Install the `.vsix` via **Extensions → Install from VSIX**.
 
 ## Troubleshooting
 
-- **`hermes` not found** — set `hermes.path` to the full path, or launch Cursor from a shell where `which hermes` works.
-- **Empty model list** — run `hermes model` once so `~/.hermes/provider_models_cache.json` is populated.
+- **`hermes` not found** — set `hermes.path` to the full path, or launch the editor from a shell where `which hermes` works.
+- **Empty model list** — for Hermes, run `hermes model` once; for other agents, check ACP session config options.
 - **Agent crashed** — status shows **reconnect?**; send a message or use Pick Session to reconnect.
 - **Stop ignored** — ensure the turn is in progress; cancel uses ACP `session/cancel`.
-- **Connection fails** — run `ACP Nakedev: Show Log` and `hermes acp --check` in a terminal.
+- **Connection fails** — run `ACP Nakedev: Show Log` and verify the agent command runs in a terminal.

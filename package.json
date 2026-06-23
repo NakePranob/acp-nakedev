@@ -1,7 +1,7 @@
 {
   "name": "acp-nakedev",
   "displayName": "ACP Nakedev",
-  "description": "Connect AI agents to Cursor via Agent Client Protocol (ACP)",
+  "description": "Connect AI agents to VS Code and Cursor via Agent Client Protocol (ACP)",
   "version": "0.2.0",
   "publisher": "nakedev",
   "license": "MIT",
@@ -16,7 +16,8 @@
     "acp",
     "agent",
     "ai",
-    "cursor",
+    "vscode",
+    "editor",
     "hermes",
     "nakedev"
   ],
@@ -214,34 +215,80 @@
         "hermes.cwd": {
           "type": "string",
           "default": "",
-          "description": "Working directory for agent sessions. Empty = first workspace folder."
+          "description": "Deprecated — use acpNakedev.defaultWorkingDirectory",
+          "deprecationMessage": "Use acpNakedev.defaultWorkingDirectory instead."
         },
         "hermes.autoApprovePermissions": {
           "type": "boolean",
           "default": false,
-          "description": "Automatically approve permission requests from agents"
+          "description": "Deprecated — use acpNakedev.autoApprovePermissions",
+          "deprecationMessage": "Use acpNakedev.autoApprovePermissions instead."
         },
         "hermes.logTraffic": {
           "type": "boolean",
           "default": false,
-          "description": "Log ACP protocol traffic to the output channel"
+          "description": "Deprecated — use acpNakedev.logTraffic",
+          "deprecationMessage": "Use acpNakedev.logTraffic instead."
         },
         "hermes.showThoughts": {
           "type": "boolean",
           "default": false,
-          "description": "Show agent thinking stream in a collapsible block"
+          "description": "Deprecated — use acpNakedev.showThoughts",
+          "deprecationMessage": "Use acpNakedev.showThoughts instead."
         },
         "hermes.openWrittenFiles": {
           "type": "boolean",
           "default": false,
+          "description": "Deprecated — use acpNakedev.openWrittenFiles",
+          "deprecationMessage": "Use acpNakedev.openWrittenFiles instead."
+        },
+        "acpNakedev.defaultWorkingDirectory": {
+          "type": "string",
+          "default": "",
+          "description": "Default working directory for agent sessions. Empty = first workspace folder."
+        },
+        "acpNakedev.autoApprovePermissions": {
+          "type": "boolean",
+          "default": false,
+          "description": "Automatically approve permission requests from agents"
+        },
+        "acpNakedev.logTraffic": {
+          "type": "boolean",
+          "default": false,
+          "description": "Log ACP protocol traffic to the output channel"
+        },
+        "acpNakedev.showThoughts": {
+          "type": "boolean",
+          "default": false,
+          "description": "Show agent thinking stream in a collapsible block"
+        },
+        "acpNakedev.openWrittenFiles": {
+          "type": "boolean",
+          "default": false,
           "description": "Open files in the editor when the agent writes them via ACP fs.writeTextFile"
+        },
+        "acpNakedev.mcpConfigPath": {
+          "type": "string",
+          "default": "",
+          "description": "Path to IDE MCP config JSON. Empty = auto-detect (.cursor/mcp.json, .vscode/mcp.json, user home)."
+        },
+        "acpNakedev.restrictFileAccessToWorkspace": {
+          "type": "boolean",
+          "default": true,
+          "description": "When true, ACP fs read/write is limited to workspace folders (and session additionalDirectories)."
+        },
+        "acpNakedev.activeAgent": {
+          "type": "string",
+          "default": "hermes",
+          "description": "ID of the agent to use from acpNakedev.agents (default: built-in Hermes)"
         },
         "acp.activeAgent": {
           "type": "string",
           "default": "hermes",
-          "description": "ID of the agent to use from acp.agents (default: built-in Hermes)"
+          "description": "Deprecated — use acpNakedev.activeAgent",
+          "deprecationMessage": "Use acpNakedev.activeAgent instead."
         },
-        "acp.agents": {
+        "acpNakedev.agents": {
           "type": "array",
           "description": "ACP agents (plus built-in Hermes). Matches ACP Client presets on fresh install.",
           "default": [
@@ -345,7 +392,7 @@
               "forwardMcp": {
                 "type": "boolean",
                 "default": false,
-                "description": "Forward .cursor/mcp.json servers to this agent (off by default for Hermes)"
+                "description": "Forward IDE MCP config servers to this agent on session/new"
               },
               "env": {
                 "type": "object",
@@ -354,6 +401,13 @@
               }
             }
           }
+        },
+        "acp.agents": {
+          "type": "array",
+          "default": [],
+          "description": "Deprecated — use acpNakedev.agents",
+          "deprecationMessage": "Use acpNakedev.agents instead.",
+          "items": { "type": "object" }
         }
       }
     }

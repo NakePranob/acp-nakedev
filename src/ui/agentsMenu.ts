@@ -1,7 +1,12 @@
 import * as vscode from 'vscode';
 import { Commands } from '../constants';
-import { getAgentRegistry } from '../core/agent/registry';
+import { getAgentRegistry, setActiveAgentId } from '../core/agent/registry';
 import type { AgentSpawnConfig } from '../core/agent/types';
+import {
+  getActiveAgentId,
+  getConfiguredAgentsRaw,
+  updateExtensionSetting,
+} from '../core/extensionConfig';
 
 type AgentsConfigEntry = {
   id: string;
@@ -11,20 +16,28 @@ type AgentsConfigEntry = {
   cwd?: string;
   hermesCompat?: boolean;
   forwardMcp?: boolean;
+  env?: Record<string, string>;
 };
 
-async function readConfiguredAgents(): Promise<AgentsConfigEntry[]> {
-  const raw = vscode.workspace.getConfiguration('acp').get<unknown>('agents', []);
-  if (!Array.isArray(raw)) {
-    return [];
+function normalizeConfiguredAgents(raw: unknown): AgentsConfigEntry[] {
+  if (Array.isArray(raw)) {
+    return raw as AgentsConfigEntry[];
   }
-  return raw as AgentsConfigEntry[];
+  if (raw && typeof raw === 'object') {
+    return Object.entries(raw as Record<string, AgentsConfigEntry>).map(([id, entry]) => ({
+      ...entry,
+      id: entry.id ?? id,
+    }));
+  }
+  return [];
+}
+
+async function readConfiguredAgents(): Promise<AgentsConfigEntry[]> {
+  return normalizeConfiguredAgents(getConfiguredAgentsRaw()).filter((entry) => entry.id !== 'hermes');
 }
 
 async function writeConfiguredAgents(agents: AgentsConfigEntry[]): Promise<void> {
-  await vscode.workspace
-    .getConfiguration('acp')
-    .update('agents', agents, vscode.ConfigurationTarget.Global);
+  await updateExtensionSetting('agents', agents);
 }
 
 function formatAgentSummary(agent: AgentSpawnConfig): string {
@@ -40,7 +53,7 @@ export async function showAgentsMenu(): Promise<void> {
   const items: Item[] = [
     {
       label: '$(add) Add agent',
-      description: 'Register a new ACP agent in acp.agents',
+      description: 'Register a new ACP agent in acpNakedev.agents',
       action: 'add',
     },
     { kind: vscode.QuickPickItemKind.Separator, label: 'Configured agents', action: 'sep' },
@@ -95,12 +108,12 @@ async function showAgentActions(agentId: string): Promise<void> {
   if (!isBuiltinHermes) {
     items.push(
       { label: '$(edit) Edit agent', description: 'Change command, args, and flags', action: 'edit' },
-      { label: '$(trash) Remove agent', description: 'Delete from acp.agents', action: 'remove' },
+      { label: '$(trash) Remove agent', description: 'Delete from acpNakedev.agents', action: 'remove' },
     );
   } else {
     items.push({
       label: '$(settings-gear) Hermes settings',
-      description: 'Path and args via hermes.* settings',
+      description: 'Path and args via hermes.path / hermes.args',
       action: 'hermes-settings',
     });
   }
@@ -136,14 +149,14 @@ async function addAgent(): Promise<void> {
   const id = await vscode.window.showInputBox({
     title: 'Agent ID',
     placeHolder: 'opencode',
-    prompt: 'Unique identifier (used in acp.activeAgent)',
+    prompt: 'Unique identifier (used in acpNakedev.activeAgent)',
     validateInput: (value) => {
       const trimmed = value.trim();
       if (!trimmed) {
         return 'ID is required';
       }
       if (trimmed === 'hermes') {
-        return 'Use built-in Hermes — edit hermes.* settings instead';
+        return 'Use built-in Hermes — edit hermes.path / hermes.args instead';
       }
       if (!/^[a-z0-9_-]+$/i.test(trimmed)) {
         return 'Use letters, numbers, hyphens, underscores';
@@ -199,10 +212,10 @@ async function addAgent(): Promise<void> {
     vscode.QuickPickItem & { value: boolean }
   >(
     [
-      { label: 'Do not forward Cursor MCP', value: false },
-      { label: 'Forward .cursor/mcp.json', value: true },
+      { label: 'Do not forward IDE MCP', value: false },
+      { label: 'Forward IDE MCP config', value: true },
     ],
-    { title: 'MCP forwarding', placeHolder: 'Forward Cursor MCP servers?' },
+    { title: 'MCP forwarding', placeHolder: 'Forward IDE MCP servers?' },
   );
   if (!forwardMcp) {
     return;
@@ -210,7 +223,7 @@ async function addAgent(): Promise<void> {
 
   const cwd = await vscode.window.showInputBox({
     title: 'Session cwd (optional)',
-    placeHolder: 'Leave empty for workspace / hermes.cwd',
+    placeHolder: 'Leave empty for workspace / acpNakedev.defaultWorkingDirectory',
   });
   if (cwd === undefined) {
     return;
@@ -279,8 +292,8 @@ async function editAgent(agentId: string): Promise<void> {
     vscode.QuickPickItem & { value: boolean }
   >(
     [
-      { label: 'Do not forward Cursor MCP', value: false },
-      { label: 'Forward .cursor/mcp.json', value: true },
+      { label: 'Do not forward IDE MCP', value: false },
+      { label: 'Forward IDE MCP config', value: true },
     ],
     { title: 'MCP forwarding' },
   );
@@ -311,7 +324,7 @@ async function editAgent(agentId: string): Promise<void> {
 
 async function removeAgent(agentId: string): Promise<void> {
   const confirm = await vscode.window.showWarningMessage(
-    `Remove agent "${agentId}" from acp.agents?`,
+    `Remove agent "${agentId}" from acpNakedev.agents?`,
     { modal: true },
     'Remove',
   );
@@ -322,11 +335,9 @@ async function removeAgent(agentId: string): Promise<void> {
   const agents = (await readConfiguredAgents()).filter((a) => a.id !== agentId);
   await writeConfiguredAgents(agents);
 
-  const active = vscode.workspace.getConfiguration('acp').get<string>('activeAgent', 'hermes');
+  const active = getActiveAgentId();
   if (active === agentId) {
-    await vscode.workspace
-      .getConfiguration('acp')
-      .update('activeAgent', 'hermes', vscode.ConfigurationTarget.Global);
+    await setActiveAgentId('hermes');
     await vscode.commands.executeCommand(Commands.switchAgentById, 'hermes');
   }
 

@@ -1,27 +1,17 @@
 import { readFile } from 'node:fs/promises';
-import { homedir } from 'node:os';
-import { join } from 'node:path';
 import type { HttpHeader, McpServer } from '@agentclientprotocol/sdk';
-import * as vscode from 'vscode';
 import type { AgentSpawnConfig } from './agent/types';
+import { resolveIdeMcpConfigPath } from './ideMcpConfig';
 import { log, logError } from '../utils/logger';
 
-interface CursorMcpEntry {
+interface IdeMcpEntry {
   command?: string;
   args?: string[];
   url?: string;
   headers?: Record<string, string>;
 }
 
-type CursorMcpFile = Record<string, CursorMcpEntry>;
-
-function cursorMcpPath(): string {
-  const folders = vscode.workspace.workspaceFolders;
-  if (folders?.length) {
-    return join(folders[0].uri.fsPath, '.cursor', 'mcp.json');
-  }
-  return join(homedir(), '.cursor', 'mcp.json');
-}
+type IdeMcpFile = Record<string, IdeMcpEntry>;
 
 function toHeaders(headers?: Record<string, string>): HttpHeader[] {
   if (!headers) {
@@ -30,7 +20,7 @@ function toHeaders(headers?: Record<string, string>): HttpHeader[] {
   return Object.entries(headers).map(([name, value]) => ({ name, value }));
 }
 
-function toMcpServer(name: string, entry: CursorMcpEntry): McpServer | null {
+function toMcpServer(name: string, entry: IdeMcpEntry): McpServer | null {
   if (entry.url) {
     return {
       type: 'http',
@@ -52,16 +42,14 @@ function toMcpServer(name: string, entry: CursorMcpEntry): McpServer | null {
 
 /** MCP servers forwarded to the agent when `forwardMcp` is enabled on the agent config. */
 export async function loadForwardedMcpServers(agent: AgentSpawnConfig): Promise<McpServer[]> {
-  if (agent.hermesCompat && !agent.forwardMcp) {
-    return [];
-  }
   if (!agent.forwardMcp) {
     return [];
   }
 
   try {
-    const raw = await readFile(cursorMcpPath(), 'utf-8');
-    const parsed = JSON.parse(raw) as { mcpServers?: CursorMcpFile };
+    const configPath = resolveIdeMcpConfigPath();
+    const raw = await readFile(configPath, 'utf-8');
+    const parsed = JSON.parse(raw) as { mcpServers?: IdeMcpFile };
     const entries = parsed.mcpServers ?? {};
     const servers: McpServer[] = [];
     for (const [name, entry] of Object.entries(entries)) {
@@ -70,10 +58,10 @@ export async function loadForwardedMcpServers(agent: AgentSpawnConfig): Promise<
         servers.push(server);
       }
     }
-    log(`Forwarding ${servers.length} MCP server(s) to agent ${agent.id}`);
+    log(`Forwarding ${servers.length} MCP server(s) from ${configPath} to agent ${agent.id}`);
     return servers;
   } catch (error) {
-    logError('Failed to load MCP config for forwarding', error);
+    logError('Failed to load IDE MCP config for forwarding', error);
     return [];
   }
 }

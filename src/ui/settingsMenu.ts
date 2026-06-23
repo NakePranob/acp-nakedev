@@ -1,4 +1,10 @@
 import * as vscode from 'vscode';
+import {
+  CONFIG_SECTION,
+  getDefaultWorkingDirectory,
+  getExtensionConfiguration,
+  updateExtensionSetting,
+} from '../core/extensionConfig';
 import { getActiveAgent, getActiveAgentDisplayName } from '../core/agent/registry';
 import { Commands, EXTENSION_DISPLAY_NAME } from '../constants';
 
@@ -43,7 +49,8 @@ type SettingsAction =
 
 
 export async function showSettingsMenu(): Promise<void> {
-  const config = vscode.workspace.getConfiguration('hermes');
+  const config = getExtensionConfiguration();
+  const hermesConfig = vscode.workspace.getConfiguration('hermes');
   const agent = getActiveAgent();
   const agentName = getActiveAgentDisplayName();
   const hermesCompat = Boolean(agent.hermesCompat);
@@ -51,12 +58,12 @@ export async function showSettingsMenu(): Promise<void> {
   const items: Array<vscode.QuickPickItem & { action: SettingsAction }> = [
     {
       label: '$(settings-gear) Open Settings',
-      description: 'ACP extension workspace settings',
+      description: 'ACP Nakedev extension settings',
       action: { kind: 'open-settings' },
     },
     {
       label: '$(folder) Session working directory',
-      description: config.get<string>('cwd', '') || '(workspace folder)',
+      description: getDefaultWorkingDirectory() || '(workspace folder)',
       action: { kind: 'edit-cwd' },
     },
   ];
@@ -64,7 +71,7 @@ export async function showSettingsMenu(): Promise<void> {
   if (hermesCompat) {
     items.splice(1, 0, {
       label: '$(symbol-file) Hermes executable',
-      description: config.get<string>('path', 'hermes'),
+      description: hermesConfig.get<string>('path', 'hermes'),
       action: { kind: 'edit-path' },
     });
   }
@@ -100,7 +107,7 @@ export async function showSettingsMenu(): Promise<void> {
 
   items.push({
     label: '$(server) Manage agents',
-    description: 'Add, edit, or remove acp.agents',
+    description: 'Add, edit, or remove acpNakedev.agents',
     action: { kind: 'manage-agents' },
   });
 
@@ -115,38 +122,34 @@ export async function showSettingsMenu(): Promise<void> {
 
   switch (picked.action.kind) {
     case 'open-settings':
-      await vscode.commands.executeCommand(
-        'workbench.action.openSettings',
-        hermesCompat ? 'hermes' : 'acp',
-      );
+      await vscode.commands.executeCommand('workbench.action.openSettings', CONFIG_SECTION);
       break;
     case 'toggle':
-      await config.update(
+      await updateExtensionSetting(
         picked.action.toggle.key,
         !config.get<boolean>(picked.action.toggle.key, false),
-        vscode.ConfigurationTarget.Global,
       );
       await showSettingsMenu();
       break;
     case 'edit-path': {
       const value = await vscode.window.showInputBox({
         title: 'Hermes executable path',
-        value: config.get<string>('path', 'hermes'),
+        value: hermesConfig.get<string>('path', 'hermes'),
         placeHolder: 'hermes',
       });
       if (value !== undefined) {
-        await config.update('path', value.trim() || 'hermes', vscode.ConfigurationTarget.Global);
+        await hermesConfig.update('path', value.trim() || 'hermes', vscode.ConfigurationTarget.Global);
       }
       break;
     }
     case 'edit-cwd': {
       const value = await vscode.window.showInputBox({
         title: 'Session working directory',
-        value: config.get<string>('cwd', ''),
+        value: getDefaultWorkingDirectory(),
         placeHolder: 'Leave empty to use workspace folder',
       });
       if (value !== undefined) {
-        await config.update('cwd', value.trim(), vscode.ConfigurationTarget.Global);
+        await updateExtensionSetting('defaultWorkingDirectory', value.trim());
       }
       break;
     }
@@ -154,7 +157,7 @@ export async function showSettingsMenu(): Promise<void> {
       await vscode.commands.executeCommand(Commands.showLog);
       break;
     case 'doctor': {
-      const hermesPath = config.get<string>('path', 'hermes');
+      const hermesPath = hermesConfig.get<string>('path', 'hermes');
       const terminal = vscode.window.createTerminal({ name: 'ACP Doctor' });
       terminal.show();
       terminal.sendText(`${hermesPath} doctor`, true);

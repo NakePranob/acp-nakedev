@@ -4,11 +4,11 @@ export interface AgentSpawnConfig {
   displayName: string;
   command: string;
   args: string[];
-  /** Override session cwd for this agent (falls back to hermes.cwd / workspace). */
+  /** Override session cwd for this agent (falls back to acpNakedev.defaultWorkingDirectory / workspace). */
   cwd?: string;
   /** When true, Hermes-specific helpers (skills CLI, /model) are enabled. */
   hermesCompat?: boolean;
-  /** Forward `.cursor/mcp.json` servers to this agent on session/new. Off for Hermes by default. */
+  /** Forward IDE MCP config servers to this agent on session/new. Off for Hermes by default. */
   forwardMcp?: boolean;
   /** Extra environment variables when spawning the agent process. */
   env?: Record<string, string>;

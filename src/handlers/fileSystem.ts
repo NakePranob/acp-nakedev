@@ -5,12 +5,27 @@ import type {
   WriteTextFileRequest,
   WriteTextFileResponse,
 } from '@agentclientprotocol/sdk';
+import {
+  getOpenWrittenFiles,
+  getRestrictFileAccessToWorkspace,
+} from '../core/extensionConfig';
+import { additionalWorkspaceDirectories } from '../core/workspaceRoots';
+import { assertWorkspaceFileAccess } from '../core/workspacePath';
 import { log, logError } from '../utils/logger';
 
 export class FileSystemHandler {
+  private guardPath(filePath: string, sessionCwd?: string): void {
+    if (!getRestrictFileAccessToWorkspace()) {
+      return;
+    }
+    const extraRoots = sessionCwd ? [sessionCwd, ...additionalWorkspaceDirectories(sessionCwd)] : [];
+    assertWorkspaceFileAccess(filePath, extraRoots);
+  }
+
   async readTextFile(params: ReadTextFileRequest): Promise<ReadTextFileResponse> {
     log(`readTextFile: ${params.path}`);
     try {
+      this.guardPath(params.path);
       const uri = vscode.Uri.file(params.path);
       const openDoc = vscode.workspace.textDocuments.find(
         (doc) => doc.uri.fsPath === uri.fsPath,
@@ -41,12 +56,10 @@ export class FileSystemHandler {
   async writeTextFile(params: WriteTextFileRequest): Promise<WriteTextFileResponse> {
     log(`writeTextFile: ${params.path}`);
     try {
+      this.guardPath(params.path);
       const uri = vscode.Uri.file(params.path);
       await vscode.workspace.fs.writeFile(uri, Buffer.from(params.content, 'utf-8'));
-      const openOnWrite = vscode.workspace
-        .getConfiguration('hermes')
-        .get<boolean>('openWrittenFiles', false);
-      if (openOnWrite) {
+      if (getOpenWrittenFiles()) {
         const doc = await vscode.workspace.openTextDocument(uri);
         await vscode.window.showTextDocument(doc, { preview: true, preserveFocus: true });
       }

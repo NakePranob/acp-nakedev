@@ -15,6 +15,7 @@ import { showAgentsMenu } from './agentsMenu';
 import { SessionUpdateHandler } from '../handlers/sessionUpdate';
 import { Commands, ContextKeys, Views } from '../constants';
 import { log, logError } from '../utils/logger';
+import { getShowThoughts } from '../core/extensionConfig';
 import { isSafeExternalUrl } from '../utils/safeUrl';
 import { isSystemSlashCommand } from '../utils/systemCommands';
 import { renderMarkdown } from './markdown';
@@ -503,9 +504,7 @@ export class ChatPanelProvider implements vscode.WebviewViewProvider {
         const content = update.content as { type?: string; text?: string } | undefined;
         if (content?.type === 'text' && content.text) {
           this.thoughtBuffer += content.text;
-          const showThoughts = vscode.workspace
-            .getConfiguration('hermes')
-            .get<boolean>('showThoughts', false);
+          const showThoughts = getShowThoughts();
           if (showThoughts) {
             this.postMessage({ type: 'thought-update', text: this.thoughtBuffer });
           }

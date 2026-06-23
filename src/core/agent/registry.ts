@@ -1,5 +1,10 @@
 import * as vscode from 'vscode';
 import { DEFAULT_AGENTS } from './defaultAgents';
+import {
+  getActiveAgentId,
+  getConfiguredAgentsRaw,
+  updateExtensionSetting,
+} from '../extensionConfig';
 import { resolveHermesPath } from '../../utils/hermesPath';
 import type { AgentRegistrySnapshot, AgentSpawnConfig } from './types';
 
@@ -17,9 +22,7 @@ function defaultHermesAgent(): AgentSpawnConfig {
   };
 }
 
-function normalizeAgentEntries(
-  raw: unknown,
-): Partial<AgentSpawnConfig>[] {
+function normalizeAgentEntries(raw: unknown): Partial<AgentSpawnConfig>[] {
   if (Array.isArray(raw)) {
     return raw;
   }
@@ -34,14 +37,10 @@ function normalizeAgentEntries(
   return [];
 }
 
-/**
- * Resolves configured ACP agents. Today only Hermes is wired; additional agents
- * can be registered via `acp.agents` without changing session/connection code.
- */
+/** Resolves configured ACP agents plus built-in Hermes. */
 export function getAgentRegistry(): AgentRegistrySnapshot {
-  const config = vscode.workspace.getConfiguration('acp');
-  const activeAgentId = config.get<string>('activeAgent', DEFAULT_HERMES_ID);
-  const configured = normalizeAgentEntries(config.get<unknown>('agents', DEFAULT_AGENTS));
+  const activeAgentId = getActiveAgentId();
+  const configured = normalizeAgentEntries(getConfiguredAgentsRaw() ?? DEFAULT_AGENTS);
 
   const extraAgents = configured.map((entry, index) => ({
     id: entry.id?.trim() || `agent-${index + 1}`,
@@ -76,4 +75,8 @@ export function getActiveAgent(): AgentSpawnConfig {
   return (
     registry.agents.find((agent) => agent.id === registry.activeAgentId) ?? defaultHermesAgent()
   );
+}
+
+export async function setActiveAgentId(agentId: string): Promise<void> {
+  await updateExtensionSetting('activeAgent', agentId);
 }

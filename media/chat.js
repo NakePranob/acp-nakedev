@@ -31,10 +31,8 @@
   let sessionTitle = null;
   let currentTurn = null;
   let assistantEl = null;
-  let toolListEl = null;
   let replayAssistantEl = null;
   let replayAssistantText = '';
-  let thoughtDetails = null;
   let commands = [];
   let skills = [];
   let mcpServers = [];
@@ -72,13 +70,97 @@
     return iconUse(attachmentKindIconId(kind), 'ui-icon attachment-kind-icon');
   }
 
-  function ensureTurn() {
-    if (currentTurn) return currentTurn;
+  function createTurn() {
     const turn = document.createElement('div');
     turn.className = 'turn';
+
+    const body = document.createElement('div');
+    body.className = 'turn-body';
+    turn.appendChild(body);
+
+    const activity = document.createElement('details');
+    activity.className = 'turn-activity hidden';
+    activity.innerHTML =
+      '<summary class="turn-activity-summary">' +
+      '<span class="turn-activity-label">Working</span>' +
+      '<span class="turn-activity-meta"></span>' +
+      '</summary>' +
+      '<div class="turn-activity-content">' +
+      '<div class="plan-list hidden"></div>' +
+      '<details class="thought-details hidden"><summary>Thinking</summary><div class="thought-body"></div></details>' +
+      '<div class="tool-list hidden"></div>' +
+      '</div>';
+    turn.appendChild(activity);
+
+    const state = {
+      root: turn,
+      body,
+      activity,
+      activityLabel: activity.querySelector('.turn-activity-label'),
+      activityMeta: activity.querySelector('.turn-activity-meta'),
+      planList: activity.querySelector('.plan-list'),
+      thoughtDetails: activity.querySelector('.thought-details'),
+      thoughtBody: activity.querySelector('.thought-body'),
+      toolList: activity.querySelector('.tool-list'),
+      tools: new Map(),
+      planEntries: [],
+      hasThought: false,
+    };
+
     messagesEl.appendChild(turn);
-    currentTurn = turn;
-    return turn;
+    return state;
+  }
+
+  function ensureTurn() {
+    if (currentTurn) return currentTurn;
+    currentTurn = createTurn();
+    return currentTurn;
+  }
+
+  function refreshTurnActivity(turnState) {
+    if (!turnState) return;
+
+    const tools = Array.from(turnState.tools.values());
+    const totalTools = tools.length;
+    const failedTools = tools.filter((tool) => /failed|error/i.test(tool.status || '')).length;
+    const runningTools = tools.filter((tool) => /pending|progress|running|working/i.test(tool.status || '')).length;
+    const planCount = turnState.planEntries.length;
+    const hasThought = turnState.hasThought;
+    const hasActivity = totalTools > 0 || planCount > 0 || hasThought;
+
+    turnState.activity.classList.toggle('hidden', !hasActivity);
+    if (!hasActivity) {
+      return;
+    }
+
+    let label = 'Activity';
+    if (failedTools > 0) {
+      label = 'Needs attention';
+    } else if (runningTools > 0 || busy) {
+      label = 'Working';
+    } else if (totalTools > 0) {
+      label = 'Completed';
+    }
+
+    const meta = [];
+    if (totalTools > 0) {
+      meta.push(totalTools + ' tool' + (totalTools === 1 ? '' : 's'));
+    }
+    if (failedTools > 0) {
+      meta.push(failedTools + ' failed');
+    } else if (runningTools > 0) {
+      meta.push(runningTools + ' running');
+    }
+    if (planCount > 0) {
+      meta.push(planCount + ' step' + (planCount === 1 ? '' : 's'));
+    }
+    if (hasThought) {
+      meta.push('thinking');
+    }
+
+    turnState.activityLabel.textContent = label;
+    turnState.activityMeta.textContent = meta.join(' · ');
+    turnState.activity.open = failedTools === 0 && busy && hasActivity;
   }
 
   function scrollToBottom() {
@@ -657,15 +739,10 @@
   }
 
   function ensureToolList() {
-    if (toolListEl) return toolListEl;
     const turn = ensureTurn();
-    const activity = document.createElement('div');
-    activity.className = 'activity';
-    toolListEl = document.createElement('div');
-    toolListEl.className = 'tool-list';
-    activity.appendChild(toolListEl);
-    turn.appendChild(activity);
-    return toolListEl;
+    turn.toolList.classList.remove('hidden');
+    refreshTurnActivity(turn);
+    return turn.toolList;
   }
 
   function upsertToolCard(id, title, status, kind, diffs) {
@@ -691,6 +768,9 @@
       block.textContent = diff.path + '\n' + (diff.newText || diff.oldText || '').slice(0, 1200);
       diffsEl.appendChild(block);
     }
+    const turn = ensureTurn();
+    turn.tools.set(id, { status: status || 'pending' });
+    refreshTurnActivity(turn);
     scrollToBottom();
   }
 
@@ -882,8 +962,6 @@
         messagesEl.innerHTML = '';
         currentTurn = null;
         assistantEl = null;
-        toolListEl = null;
-        thoughtDetails = null;
         replayAssistantEl = null;
         replayAssistantText = '';
         break;
@@ -892,25 +970,21 @@
         replayAssistantEl = null;
         replayAssistantText = '';
         {
-          const turn = document.createElement('div');
-          turn.className = 'turn';
+          const turn = createTurn();
           const user = document.createElement('div');
           user.className = 'msg-user';
           user.textContent = message.text;
-          turn.appendChild(user);
-          messagesEl.appendChild(turn);
+          turn.body.appendChild(user);
         }
         scrollToBottom();
         break;
 
       case 'replay-assistant-chunk':
         if (!replayAssistantEl) {
-          const turn = document.createElement('div');
-          turn.className = 'turn';
+          const turn = createTurn();
           replayAssistantEl = document.createElement('div');
           replayAssistantEl.className = 'msg-assistant streaming';
-          turn.appendChild(replayAssistantEl);
-          messagesEl.appendChild(turn);
+          turn.body.appendChild(replayAssistantEl);
           replayAssistantText = '';
         }
         replayAssistantText += message.text || '';
@@ -920,12 +994,10 @@
 
       case 'replay-assistant-finalize':
         if (!replayAssistantEl && message.html) {
-          const turn = document.createElement('div');
-          turn.className = 'turn';
+          const turn = createTurn();
           replayAssistantEl = document.createElement('div');
           replayAssistantEl.className = 'msg-assistant';
-          turn.appendChild(replayAssistantEl);
-          messagesEl.appendChild(turn);
+          turn.body.appendChild(replayAssistantEl);
         }
         if (replayAssistantEl) {
           replayAssistantEl.classList.remove('streaming');
@@ -941,7 +1013,7 @@
         const user = document.createElement('div');
         user.className = 'msg-user';
         user.textContent = message.text;
-        turn.appendChild(user);
+        turn.body.appendChild(user);
         scrollToBottom();
         break;
       }
@@ -950,25 +1022,25 @@
         busy = true;
         cancelling = false;
         assistantEl = null;
-        toolListEl = null;
-        thoughtDetails = null;
         if (currentTurn) {
           const typing = document.createElement('div');
           typing.className = 'typing';
           typing.innerHTML = '<span></span><span></span><span></span>';
           typing.dataset.typing = '1';
-          currentTurn.appendChild(typing);
+          currentTurn.body.appendChild(typing);
+          refreshTurnActivity(currentTurn);
         }
         updateComposer();
         break;
 
       case 'turn-end': {
-        const typing = currentTurn?.querySelector('[data-typing="1"]');
+        const typing = currentTurn?.body.querySelector('[data-typing="1"]');
         typing?.remove();
+        if (currentTurn) {
+          refreshTurnActivity(currentTurn);
+        }
         currentTurn = null;
         assistantEl = null;
-        toolListEl = null;
-        thoughtDetails = null;
         busy = false;
         cancelling = false;
         updateComposer();
@@ -977,13 +1049,13 @@
       }
 
       case 'assistant-chunk': {
-        const typing = currentTurn?.querySelector('[data-typing="1"]');
+        const typing = currentTurn?.body.querySelector('[data-typing="1"]');
         typing?.remove();
         if (!assistantEl) {
           const turn = ensureTurn();
           assistantEl = document.createElement('div');
           assistantEl.className = 'msg-assistant streaming';
-          turn.appendChild(assistantEl);
+          turn.body.appendChild(assistantEl);
         }
         if (message.streaming) {
           assistantEl.classList.add('streaming');
@@ -1009,20 +1081,11 @@
         break;
 
       case 'thought-update': {
-        if (!thoughtDetails) {
-          const turn = ensureTurn();
-          const activity = turn.querySelector('.activity') || (() => {
-            const el = document.createElement('div');
-            el.className = 'activity';
-            turn.insertBefore(el, assistantEl || null);
-            return el;
-          })();
-          thoughtDetails = document.createElement('details');
-          thoughtDetails.innerHTML =
-            '<summary>Thinking</summary><div class="thought-body"></div>';
-          activity.insertBefore(thoughtDetails, activity.firstChild);
-        }
-        thoughtDetails.querySelector('.thought-body').textContent = message.text || '';
+        const turn = ensureTurn();
+        turn.hasThought = Boolean(message.text);
+        turn.thoughtDetails.classList.toggle('hidden', !message.text);
+        turn.thoughtBody.textContent = message.text || '';
+        refreshTurnActivity(turn);
         break;
       }
 
@@ -1031,7 +1094,7 @@
         const img = document.createElement('img');
         img.className = 'msg-image';
         img.src = 'data:' + (message.mimeType || 'image/png') + ';base64,' + message.data;
-        turn.appendChild(img);
+        turn.body.appendChild(img);
         scrollToBottom();
         break;
       }
@@ -1043,7 +1106,7 @@
         link.href = message.uri || '#';
         link.textContent = message.name || message.uri || 'resource';
         link.target = '_blank';
-        turn.appendChild(link);
+        turn.body.appendChild(link);
         scrollToBottom();
         break;
       }
@@ -1053,27 +1116,29 @@
         break;
 
       case 'plan-update': {
-        let plan = document.getElementById('plan-' + (message.id || 'main'));
-        if (!plan) {
-          const turn = ensureTurn();
-          plan = document.createElement('div');
-          plan.id = 'plan-' + (message.id || 'main');
-          plan.className = 'plan-list';
-          turn.appendChild(plan);
-        }
+        const turn = ensureTurn();
+        const plan = turn.planList;
+        turn.planEntries = message.entries || [];
+        plan.classList.toggle('hidden', !turn.planEntries.length);
         plan.innerHTML = '';
-        for (const entry of message.entries || []) {
+        for (const entry of turn.planEntries) {
           const item = document.createElement('div');
           item.className = 'plan-item';
           item.textContent = '[' + entry.status + '] ' + entry.content;
           plan.appendChild(item);
         }
+        refreshTurnActivity(turn);
         scrollToBottom();
         break;
       }
 
       case 'plan-removed':
-        document.getElementById('plan-' + (message.id || 'main'))?.remove();
+        if (currentTurn) {
+          currentTurn.planEntries = [];
+          currentTurn.planList.innerHTML = '';
+          currentTurn.planList.classList.add('hidden');
+          refreshTurnActivity(currentTurn);
+        }
         break;
 
       case 'error': {
@@ -1081,7 +1146,7 @@
         const error = document.createElement('div');
         error.className = 'msg-error';
         error.textContent = message.text;
-        turn.appendChild(error);
+        turn.body.appendChild(error);
         scrollToBottom();
         break;
       }

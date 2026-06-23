@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
 import type { AgentSpawnConfig } from './agent/types';
+import { getDefaultWorkingDirectory } from './extensionConfig';
 import {
   additionalRootsBesides,
   sessionDirectoryParamsFromRoots,
@@ -17,14 +18,13 @@ export function resolveSessionCwd(agent?: Pick<AgentSpawnConfig, 'cwd'> | null):
     return perAgent;
   }
 
-  const config = vscode.workspace.getConfiguration('hermes');
-  const configured = config.get<string>('cwd', '').trim();
+  const configured = getDefaultWorkingDirectory().trim();
   if (configured) {
     return configured;
   }
   const folder = vscode.workspace.workspaceFolders?.[0];
   if (!folder) {
-    throw new Error('Open a workspace folder or set hermes.cwd');
+    throw new Error('Open a workspace folder or set acpNakedev.defaultWorkingDirectory');
   }
   return folder.uri.fsPath;
 }

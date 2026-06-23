@@ -8,6 +8,7 @@ import { showSettingsMenu } from './ui/settingsMenu';
 import { showAgentsMenu } from './ui/agentsMenu';
 import { getAgentRegistry, getActiveAgentDisplayName } from './core/agent/registry';
 import { DocumentSyncBridge } from './core/documentSync';
+import { CONFIG_SECTION } from './core/extensionConfig';
 import { Commands, ContextKeys, EXTENSION_DISPLAY_NAME, Views } from './constants';
 import { getLogChannel, log, logError } from './utils/logger';
 
@@ -17,7 +18,7 @@ let sessionTree: SessionTreeProvider | undefined;
 
 export function activate(context: vscode.ExtensionContext): void {
   const sessionUpdateHandler = new SessionUpdateHandler();
-  const historyStore = new SessionHistoryStore(context.globalState);
+  const historyStore = new SessionHistoryStore(context.workspaceState);
   sessionManager = new AcpSessionManager(sessionUpdateHandler, historyStore);
   chatPanel = new ChatPanelProvider(context.extensionUri, sessionManager, sessionUpdateHandler);
 
@@ -74,7 +75,10 @@ export function activate(context: vscode.ExtensionContext): void {
       if (!sessionManager || !chatPanel) {
         return;
       }
-      if (event.affectsConfiguration('acp.activeAgent')) {
+      if (
+        event.affectsConfiguration(`${CONFIG_SECTION}.activeAgent`) ||
+        event.affectsConfiguration('acp.activeAgent')
+      ) {
         try {
           await sessionManager.syncActiveAgentFromSettings();
           await chatPanel.onAgentSwitched();
@@ -83,7 +87,10 @@ export function activate(context: vscode.ExtensionContext): void {
           logError('Failed to sync active agent from settings', error);
         }
       }
-      if (event.affectsConfiguration('acp.agents')) {
+      if (
+        event.affectsConfiguration(`${CONFIG_SECTION}.agents`) ||
+        event.affectsConfiguration('acp.agents')
+      ) {
         chatPanel.notifyConnected();
       }
     }),

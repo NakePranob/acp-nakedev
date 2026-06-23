@@ -46,7 +46,7 @@ export class ConnectionManager {
 
   async connect(process: ChildProcess): Promise<ConnectionInfo> {
     if (!process.stdout || !process.stdin) {
-      throw new Error('Hermes process missing stdio streams');
+      throw new Error('Agent process missing stdio streams');
     }
 
     const readable = Readable.toWeb(process.stdout) as ReadableStream<Uint8Array>;

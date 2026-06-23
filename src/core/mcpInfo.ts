@@ -3,6 +3,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import * as vscode from 'vscode';
 import type { AgentSpawnConfig } from './agent/types';
+import { ideMcpConfigLabel, resolveIdeMcpConfigPath } from './ideMcpConfig';
 import { logError } from '../utils/logger';
 
 export interface McpDisplayEntry {
@@ -16,14 +17,6 @@ export interface McpDisplayEntry {
 
 export function hermesMcpConfigPath(): string {
   return join(process.env.HERMES_HOME?.trim() || join(homedir(), '.hermes'), 'config.yaml');
-}
-
-export function cursorMcpConfigPath(): string {
-  const folders = vscode.workspace.workspaceFolders;
-  if (folders?.length) {
-    return join(folders[0].uri.fsPath, '.cursor', 'mcp.json');
-  }
-  return join(homedir(), '.cursor', 'mcp.json');
 }
 
 /** Parse server names from Hermes config.yaml mcp_servers block. */
@@ -77,19 +70,20 @@ async function listHermesMcpServers(): Promise<McpDisplayEntry[]> {
 }
 
 async function listForwardedMcpNames(): Promise<McpDisplayEntry[]> {
-  const configPath = cursorMcpConfigPath();
+  const configPath = resolveIdeMcpConfigPath();
   try {
     const raw = await readFile(configPath, 'utf-8');
     const parsed = JSON.parse(raw) as {
       mcpServers?: Record<string, { url?: string; command?: string }>;
     };
+    const label = ideMcpConfigLabel(configPath);
     return Object.entries(parsed.mcpServers ?? {}).map(([name, entry]) => ({
       name,
       source: 'forwarded' as const,
       transport: entry.url ? 'http' : 'stdio',
       status: 'configured' as const,
       configPath,
-      configLabel: '.cursor/mcp.json',
+      configLabel: label,
     }));
   } catch {
     return [];
@@ -109,7 +103,7 @@ export async function listMcpForDisplay(agent: AgentSpawnConfig): Promise<McpDis
 }
 
 export async function openMcpConfig(source: 'hermes' | 'forwarded'): Promise<void> {
-  const path = source === 'hermes' ? hermesMcpConfigPath() : cursorMcpConfigPath();
+  const path = source === 'hermes' ? hermesMcpConfigPath() : resolveIdeMcpConfigPath();
   const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(path));
   await vscode.window.showTextDocument(doc);
 }

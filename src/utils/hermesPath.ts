@@ -85,13 +85,16 @@ export function resolveAgentCommand(command: string, hermesCompat: boolean): str
   return trimmed;
 }
 
-export function getHermesSpawnEnv(): NodeJS.ProcessEnv {
+export function getAgentSpawnEnv(): NodeJS.ProcessEnv {
   return {
     ...process.env,
     PATH: augmentPath(process.env.PATH),
     HOME: process.env.HOME ?? homedir(),
   };
 }
+
+/** @deprecated Use getAgentSpawnEnv */
+export const getHermesSpawnEnv = getAgentSpawnEnv;
 
 export async function ensureHermesConfigured(): Promise<string> {
   const config = vscode.workspace.getConfiguration('hermes');

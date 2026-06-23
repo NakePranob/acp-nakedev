@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
 import type { RequestPermissionRequest, RequestPermissionResponse } from '@agentclientprotocol/sdk';
+import { getAutoApprovePermissions } from '../core/extensionConfig';
 import { log } from '../utils/logger';
 
 interface PendingPermission {
@@ -58,8 +59,7 @@ export class PermissionHandler {
   }
 
   async requestPermission(params: RequestPermissionRequest): Promise<RequestPermissionResponse> {
-    const config = vscode.workspace.getConfiguration('hermes');
-    const autoApprove = config.get<boolean>('autoApprovePermissions', false);
+    const autoApprove = getAutoApprovePermissions();
     const title = params.toolCall?.title ?? 'Permission Request';
     const sessionId = params.sessionId;
 

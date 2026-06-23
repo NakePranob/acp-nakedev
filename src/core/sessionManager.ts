@@ -15,7 +15,7 @@ import {
   resolveUiFeatures,
 } from './agentCapabilities';
 import { AgentUiStateStore } from './agentUiState';
-import { getAgentRegistry } from './agent/registry';
+import { getAgentRegistry, setActiveAgentId } from './agent/registry';
 import type { AgentConfig } from './agentManager';
 import { loadForwardedMcpServers } from './mcpConfig';
 import { resolveAttachCapabilities } from './attachments';
@@ -183,7 +183,13 @@ export class AcpSessionManager extends EventEmitter {
     const agent = this.agentRegistry.getActiveAgent();
     const cache = this.agentUi.get(agent.id);
     const agentCaps = this.connectionManager.getConnection()?.initResponse.agentCapabilities;
-    const features = resolveUiFeatures(agent, session, agentCaps, this.isConnected());
+    const features = resolveUiFeatures(
+      agent,
+      session,
+      agentCaps,
+      this.isConnected(),
+      cache.skills.length,
+    );
 
     const modes = flattenConfigSelect(session?.configOptions, 'mode');
     const models = flattenConfigSelect(session?.configOptions, 'model');
@@ -405,9 +411,7 @@ export class AcpSessionManager extends EventEmitter {
     oldRuntime.agentManager.onProcessExit = null;
     oldRuntime.dispose();
     this.agentRegistry.setActiveAgentId(agentId);
-    await vscode.workspace
-      .getConfiguration('acp')
-      .update('activeAgent', agentId, vscode.ConfigurationTarget.Global);
+    await setActiveAgentId(agentId);
     this.restoreSessionForAgent(agentId);
     this.agentCrashed = false;
     void this.refreshAgentResources();
@@ -465,7 +469,7 @@ export class AcpSessionManager extends EventEmitter {
     if (agent.hermesCompat) {
       agentConfig.command = await ensureHermesConfigured();
     } else if (!agentConfig.command.trim()) {
-      throw new Error(`Agent "${agent.id}" has no command configured in acp.agents`);
+      throw new Error(`Agent "${agent.id}" has no command configured in acpNakedev.agents`);
     }
 
     log(`Starting agent ${agent.displayName} (${agent.id})`);
