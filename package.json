@@ -1,0 +1,311 @@
+{
+  "name": "acp-nakedev",
+  "displayName": "ACP Nakedev",
+  "description": "Connect AI agents to Cursor via Agent Client Protocol (ACP)",
+  "version": "0.2.0",
+  "publisher": "nakedev",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "AI",
+    "Chat"
+  ],
+  "keywords": [
+    "acp",
+    "agent",
+    "ai",
+    "cursor",
+    "hermes",
+    "nakedev"
+  ],
+  "activationEvents": [],
+  "main": "./dist/extension.js",
+  "icon": "resources/icon.png",
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "acp-nakedev",
+          "title": "ACP Nakedev",
+          "icon": "resources/icon-activitybar.svg"
+        }
+      ]
+    },
+    "views": {
+      "acp-nakedev": [
+        {
+          "id": "acp-nakedev.chat",
+          "name": "Chat",
+          "type": "webview"
+        },
+        {
+          "id": "acp-nakedev.sessions",
+          "name": "Sessions"
+        }
+      ]
+    },
+    "viewsWelcome": [
+      {
+        "view": "acp-nakedev.chat",
+        "contents": "Type a message to connect automatically.\n[Pick session](command:acp.pickSession)"
+      },
+      {
+        "view": "acp-nakedev.sessions",
+        "contents": "Manage agent sessions.\n[Connect](command:acp.connect)\n[New Session](command:acp.newSession)\n[Settings](command:acp.openSettings)"
+      }
+    ],
+    "commands": [
+      {
+        "command": "acp.connect",
+        "title": "ACP Nakedev: Connect",
+        "icon": "$(plug)"
+      },
+      {
+        "command": "acp.disconnect",
+        "title": "ACP Nakedev: Disconnect",
+        "icon": "$(debug-disconnect)"
+      },
+      {
+        "command": "acp.newSession",
+        "title": "ACP Nakedev: New Session",
+        "icon": "$(add)"
+      },
+      {
+        "command": "acp.cancel",
+        "title": "ACP Nakedev: Cancel Turn",
+        "icon": "$(debug-stop)"
+      },
+      {
+        "command": "acp.showLog",
+        "title": "ACP Nakedev: Show Log"
+      },
+      {
+        "command": "acp.openSettings",
+        "title": "ACP Nakedev: Settings",
+        "icon": "$(settings-gear)"
+      },
+      {
+        "command": "acp.refreshSessions",
+        "title": "ACP Nakedev: Refresh Sessions",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "acp.loadMoreSessions",
+        "title": "ACP Nakedev: Load More Sessions"
+      },
+      {
+        "command": "acp.openSession",
+        "title": "ACP Nakedev: Open Session"
+      },
+      {
+        "command": "acp.deleteSession",
+        "title": "ACP Nakedev: Delete Session",
+        "icon": "$(trash)"
+      },
+      {
+        "command": "acp.pickSession",
+        "title": "ACP Nakedev: Pick Session",
+        "icon": "$(list-unordered)"
+      },
+      {
+        "command": "acp.forkSession",
+        "title": "ACP Nakedev: Fork Session",
+        "icon": "$(git-branch)"
+      },
+      {
+        "command": "acp.switchAgent",
+        "title": "ACP Nakedev: Switch Agent",
+        "icon": "$(arrow-swap)"
+      },
+      {
+        "command": "acp.copySessionId",
+        "title": "ACP Nakedev: Copy Session ID"
+      },
+      {
+        "command": "acp.manageAgents",
+        "title": "ACP Nakedev: Manage Agents"
+      },
+      {
+        "command": "acp.logout",
+        "title": "ACP Nakedev: Log Out Agent",
+        "icon": "$(sign-out)"
+      }
+    ],
+    "menus": {
+      "commandPalette": [
+        {
+          "command": "acp.openSession",
+          "when": "false"
+        },
+        {
+          "command": "acp.loadMoreSessions",
+          "when": "false"
+        }
+      ],
+      "view/title": [
+        {
+          "command": "acp.openSettings",
+          "when": "view == acp-nakedev.chat",
+          "group": "navigation@0"
+        },
+        {
+          "command": "acp.pickSession",
+          "when": "view == acp-nakedev.chat",
+          "group": "navigation@1"
+        },
+        {
+          "command": "acp.forkSession",
+          "when": "view == acp-nakedev.chat && acp.connected",
+          "group": "navigation@3"
+        },
+        {
+          "command": "acp.cancel",
+          "when": "view == acp-nakedev.chat && acp.turnInProgress",
+          "group": "navigation@4"
+        },
+        {
+          "command": "acp.openSettings",
+          "when": "view == acp-nakedev.sessions",
+          "group": "navigation@0"
+        },
+        {
+          "command": "acp.refreshSessions",
+          "when": "view == acp-nakedev.sessions",
+          "group": "navigation@1"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "acp.openSession",
+          "when": "view == acp-nakedev.sessions && viewItem =~ /^session/",
+          "group": "inline@1"
+        },
+        {
+          "command": "acp.deleteSession",
+          "when": "view == acp-nakedev.sessions && viewItem =~ /^session/ && acp.canDeleteSession",
+          "group": "inline@2"
+        },
+        {
+          "command": "acp.copySessionId",
+          "when": "view == acp-nakedev.sessions && viewItem =~ /^session/"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "ACP Nakedev",
+      "properties": {
+        "hermes.path": {
+          "type": "string",
+          "default": "hermes",
+          "description": "Path to the hermes executable. The extension auto-resolves ~/.local/bin/hermes when needed."
+        },
+        "hermes.args": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [
+            "acp"
+          ],
+          "description": "Arguments passed to hermes (default: acp mode)"
+        },
+        "hermes.cwd": {
+          "type": "string",
+          "default": "",
+          "description": "Working directory for agent sessions. Empty = first workspace folder."
+        },
+        "hermes.autoApprovePermissions": {
+          "type": "boolean",
+          "default": false,
+          "description": "Automatically approve permission requests from agents"
+        },
+        "hermes.logTraffic": {
+          "type": "boolean",
+          "default": false,
+          "description": "Log ACP protocol traffic to the output channel"
+        },
+        "hermes.showThoughts": {
+          "type": "boolean",
+          "default": false,
+          "description": "Show agent thinking stream in a collapsible block"
+        },
+        "hermes.openWrittenFiles": {
+          "type": "boolean",
+          "default": false,
+          "description": "Open files in the editor when the agent writes them via ACP fs.writeTextFile"
+        },
+        "acp.activeAgent": {
+          "type": "string",
+          "default": "hermes",
+          "description": "ID of the agent to use from acp.agents (default: built-in Hermes)"
+        },
+        "acp.agents": {
+          "type": "array",
+          "default": [],
+          "description": "Additional ACP agents. Leave empty to use Hermes from hermes.* settings.",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "displayName": {
+                "type": "string"
+              },
+              "command": {
+                "type": "string"
+              },
+              "args": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "cwd": {
+                "type": "string"
+              },
+              "hermesCompat": {
+                "type": "boolean",
+                "description": "Apply Hermes-specific model/skills behavior"
+              },
+              "forwardMcp": {
+                "type": "boolean",
+                "default": false,
+                "description": "Forward .cursor/mcp.json servers to this agent (off by default for Hermes)"
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "scripts": {
+    "vscode:prepublish": "npm run package",
+    "compile": "webpack",
+    "watch": "webpack --watch",
+    "package": "webpack --mode production --devtool hidden-source-map",
+    "test": "tsx --test test/**/*.test.ts",
+    "lint": "eslint src test media",
+    "vsix": "vsce package"
+  },
+  "dependencies": {
+    "@agentclientprotocol/sdk": "^0.28.0",
+    "marked": "^15.0.0",
+    "sanitize-html": "^2.17.0"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.2",
+    "@types/node": "^20.0.0",
+    "@types/sanitize-html": "^2.16.1",
+    "@types/vscode": "^1.85.0",
+    "eslint": "^9.39.2",
+    "ts-loader": "^9.5.0",
+    "tsx": "^4.22.4",
+    "typescript": "^5.5.0",
+    "typescript-eslint": "^8.59.4",
+    "webpack": "^5.95.0",
+    "webpack-cli": "^5.1.0"
+  }
+}
