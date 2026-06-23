@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import { DEFAULT_AGENTS } from './defaultAgents';
 import { resolveHermesPath } from '../../utils/hermesPath';
 import type { AgentRegistrySnapshot, AgentSpawnConfig } from './types';
 
@@ -40,7 +41,7 @@ function normalizeAgentEntries(
 export function getAgentRegistry(): AgentRegistrySnapshot {
   const config = vscode.workspace.getConfiguration('acp');
   const activeAgentId = config.get<string>('activeAgent', DEFAULT_HERMES_ID);
-  const configured = normalizeAgentEntries(config.get<unknown>('agents', []));
+  const configured = normalizeAgentEntries(config.get<unknown>('agents', DEFAULT_AGENTS));
 
   const extraAgents = configured.map((entry, index) => ({
     id: entry.id?.trim() || `agent-${index + 1}`,
@@ -50,6 +51,7 @@ export function getAgentRegistry(): AgentRegistrySnapshot {
     cwd: entry.cwd?.trim() || undefined,
     hermesCompat: entry.hermesCompat ?? entry.id === DEFAULT_HERMES_ID,
     forwardMcp: entry.forwardMcp ?? false,
+    env: entry.env,
   }));
 
   const agents: AgentSpawnConfig[] = [defaultHermesAgent()];

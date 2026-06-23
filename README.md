@@ -66,6 +66,8 @@ Press **F5** in Cursor to launch an Extension Development Host.
 
 ### Multi-agent (`acp.*`)
 
+Fresh installs include the same agent presets as [ACP Client](https://marketplace.visualstudio.com/items?itemName=formulahendry.acp-client) (Copilot, Claude, Gemini, Codex, OpenCode, …) plus built-in Hermes. Remove or edit entries in **Manage Agents** or `acp.agents`.
+
 ```json
 {
   "acp.activeAgent": "hermes",
@@ -95,7 +97,7 @@ The built-in Hermes agent uses `hermes.path`, `hermes.args`, and `hermes.cwd`.
 | `hermes.openWrittenFiles` | `false` | Open files after `fs.writeTextFile` |
 | `hermes.logTraffic` | `false` | Log JSON-RPC to output channel |
 | `acp.activeAgent` | `hermes` | Active agent id |
-| `acp.agents` | `[]` | Extra ACP agents |
+| `acp.agents` | *(10 presets)* | ACP agents (Copilot, Claude, Gemini, …) plus built-in Hermes |
 
 ## Architecture
 

@@ -347,6 +347,7 @@ export class AcpSessionManager extends EventEmitter {
       args: agent.args,
       cwd: this.sessionCwd(),
       hermesCompat: Boolean(agent.hermesCompat),
+      env: agent.env,
     };
   }
 

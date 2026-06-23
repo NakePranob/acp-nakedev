@@ -10,6 +10,8 @@ export interface AgentSpawnConfig {
   hermesCompat?: boolean;
   /** Forward `.cursor/mcp.json` servers to this agent on session/new. Off for Hermes by default. */
   forwardMcp?: boolean;
+  /** Extra environment variables when spawning the agent process. */
+  env?: Record<string, string>;
 }
 
 export interface AgentRegistrySnapshot {

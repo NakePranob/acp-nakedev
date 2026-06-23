@@ -7,6 +7,7 @@ export interface AgentConfig {
   args: string[];
   cwd?: string;
   hermesCompat?: boolean;
+  env?: Record<string, string>;
 }
 
 export class AgentManager {
@@ -17,7 +18,7 @@ export class AgentManager {
     this.kill();
 
     const command = resolveAgentCommand(config.command, Boolean(config.hermesCompat));
-    const spawnEnv = getHermesSpawnEnv();
+    const spawnEnv = { ...getHermesSpawnEnv(), ...config.env };
 
     log(`Spawning: ${command} ${config.args.join(' ')}`);
 
