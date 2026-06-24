@@ -53,10 +53,11 @@ export async function buildSessionPickerState(
     }
 
     for (const session of deps.getPickerSessions()) {
+      const updated = session.updatedAt ? relativeTime(session.updatedAt) : 'recent';
       entries.push({
         id: session.sessionId,
         label: session.title?.trim() || `${session.sessionId.slice(0, 8)}…`,
-        description: session.sessionId.slice(0, 8),
+        description: `${session.sessionId.slice(0, 8)} • ${updated} • live agent session`,
         source: 'agent',
         isActive: session.sessionId === activeId,
         canDelete: caps.delete,
@@ -64,13 +65,14 @@ export async function buildSessionPickerState(
     }
   } else {
     for (const entry of deps.listLocalSessions(deps.sessionCwd)) {
+      const snippet = entry.firstPrompt?.trim()?.slice(0, 28);
       entries.push({
         id: entry.sessionId,
         label:
           entry.title?.trim() ||
           entry.firstPrompt?.trim()?.slice(0, 40) ||
           `${entry.sessionId.slice(0, 8)}…`,
-        description: `${entry.sessionId.slice(0, 8)} (offline)`,
+        description: `${entry.sessionId.slice(0, 8)} • ${relativeTime(entry.lastActiveAt) ?? 'offline'}${snippet ? ` • ${snippet}` : ''}`,
         source: 'local',
         isActive: entry.sessionId === activeId,
         canDelete: true,
@@ -87,4 +89,31 @@ export async function buildSessionPickerState(
     hasMore: Boolean(deps.getPickerCursor()),
     canClearLocal: !deps.connected || !caps.list,
   };
+}
+
+function relativeTime(iso?: string): string | undefined {
+  if (!iso) {
+    return undefined;
+  }
+  const timestamp = Date.parse(iso);
+  if (Number.isNaN(timestamp)) {
+    return undefined;
+  }
+  const diff = Date.now() - timestamp;
+  const minutes = Math.floor(diff / 60000);
+  if (minutes < 1) {
+    return 'just now';
+  }
+  if (minutes < 60) {
+    return `${minutes}m ago`;
+  }
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) {
+    return `${hours}h ago`;
+  }
+  const days = Math.floor(hours / 24);
+  if (days < 7) {
+    return `${days}d ago`;
+  }
+  return new Date(timestamp).toLocaleDateString();
 }

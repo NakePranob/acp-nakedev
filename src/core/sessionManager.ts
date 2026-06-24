@@ -39,6 +39,7 @@ import { ensureHermesConfigured } from '../utils/hermesPath';
 import { parseModelCommandOutput } from '../utils/modelsLoader';
 import { resolveSessionCwd, sessionDirectoryParams } from './workspaceRoots';
 import { withTimeout } from '../utils/timeout';
+import type { PermissionRequestView } from '../handlers/permission';
 
 export type {
   ActiveSessionInfo,
@@ -66,6 +67,7 @@ export class AcpSessionManager extends EventEmitter {
   private connectPromise: Promise<ActiveSessionInfo> | null = null;
   private pickerCursor: string | null = null;
   private pickerSessions: ListedSessionInfo[] = [];
+  private permissionListeners = new Set<(request: PermissionRequestView | null) => void>();
 
   constructor(
     private readonly sessionUpdateHandler: SessionUpdateHandler,
@@ -306,6 +308,31 @@ export class AcpSessionManager extends EventEmitter {
     await this.resources.refreshMcpDisplay();
   }
 
+  addPermissionListener(listener: (request: PermissionRequestView | null) => void): void {
+    this.permissionListeners.add(listener);
+    this.connectionManager.getPermissionHandler().addListener(listener);
+  }
+
+  removePermissionListener(listener: (request: PermissionRequestView | null) => void): void {
+    this.permissionListeners.delete(listener);
+    this.connectionManager.getPermissionHandler().removeListener(listener);
+  }
+
+  getPendingPermissionRequests(sessionId?: string | null): PermissionRequestView[] {
+    if (!sessionId) {
+      return [];
+    }
+    return this.connectionManager.getPermissionHandler().getPendingRequestsForSession(sessionId);
+  }
+
+  resolvePermissionRequest(requestId: number, optionId?: string): boolean {
+    return this.connectionManager.getPermissionHandler().resolveRequest(requestId, optionId);
+  }
+
+  async openPermissionDiff(requestId: number): Promise<boolean> {
+    return this.connectionManager.getPermissionHandler().openDiffPreview(requestId);
+  }
+
   private async refreshAgentResources(): Promise<void> {
     void this.resources.refreshAll();
   }
@@ -412,6 +439,9 @@ export class AcpSessionManager extends EventEmitter {
     oldRuntime.dispose();
     this.agentRegistry.setActiveAgentId(agentId);
     await setActiveAgentId(agentId);
+    for (const listener of this.permissionListeners) {
+      this.connectionManager.getPermissionHandler().addListener(listener);
+    }
     this.restoreSessionForAgent(agentId);
     this.agentCrashed = false;
     void this.refreshAgentResources();

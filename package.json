@@ -2,7 +2,7 @@
   "name": "acp-nakedev",
   "displayName": "ACP Nakedev",
   "description": "Connect AI agents to VS Code and Cursor via Agent Client Protocol (ACP)",
-  "version": "0.2.0",
+  "version": "0.2.2",
   "publisher": "nakedev",
   "license": "MIT",
   "engines": {
@@ -296,71 +296,101 @@
               "id": "github-copilot",
               "displayName": "GitHub Copilot",
               "command": "npx",
-              "args": ["@github/copilot-language-server@latest", "--acp"],
+              "args": [
+                "@github/copilot-language-server@latest",
+                "--acp"
+              ],
               "forwardMcp": true
             },
             {
               "id": "claude-code",
               "displayName": "Claude Code",
               "command": "npx",
-              "args": ["@agentclientprotocol/claude-agent-acp@latest"],
+              "args": [
+                "@agentclientprotocol/claude-agent-acp@latest"
+              ],
               "forwardMcp": true
             },
             {
               "id": "gemini-cli",
               "displayName": "Gemini CLI",
               "command": "npx",
-              "args": ["@google/gemini-cli@latest", "--experimental-acp"],
+              "args": [
+                "@google/gemini-cli@latest",
+                "--experimental-acp"
+              ],
               "forwardMcp": true
             },
             {
               "id": "qwen-code",
               "displayName": "Qwen Code",
               "command": "npx",
-              "args": ["@qwen-code/qwen-code@latest", "--acp", "--experimental-skills"],
+              "args": [
+                "@qwen-code/qwen-code@latest",
+                "--acp",
+                "--experimental-skills"
+              ],
               "forwardMcp": true
             },
             {
               "id": "auggie-cli",
               "displayName": "Auggie CLI",
               "command": "npx",
-              "args": ["@augmentcode/auggie@latest", "--acp"],
-              "env": { "AUGMENT_DISABLE_AUTO_UPDATE": "1" },
+              "args": [
+                "@augmentcode/auggie@latest",
+                "--acp"
+              ],
+              "env": {
+                "AUGMENT_DISABLE_AUTO_UPDATE": "1"
+              },
               "forwardMcp": true
             },
             {
               "id": "qoder-cli",
               "displayName": "Qoder CLI",
               "command": "npx",
-              "args": ["@qoder-ai/qodercli@latest", "--acp"],
+              "args": [
+                "@qoder-ai/qodercli@latest",
+                "--acp"
+              ],
               "forwardMcp": true
             },
             {
               "id": "codex-cli",
               "displayName": "Codex CLI",
               "command": "npx",
-              "args": ["@zed-industries/codex-acp@latest"],
+              "args": [
+                "@zed-industries/codex-acp@latest"
+              ],
               "forwardMcp": true
             },
             {
               "id": "opencode",
               "displayName": "OpenCode",
               "command": "npx",
-              "args": ["opencode-ai@latest", "acp"],
+              "args": [
+                "opencode-ai@latest",
+                "acp"
+              ],
               "forwardMcp": true
             },
             {
               "id": "openclaw",
               "displayName": "OpenClaw",
               "command": "npx",
-              "args": ["openclaw", "acp"],
+              "args": [
+                "openclaw",
+                "acp"
+              ],
               "forwardMcp": true
             },
             {
               "id": "kiro-cli",
               "displayName": "Kiro CLI",
               "command": "kiro-cli",
-              "args": ["acp"],
+              "args": [
+                "acp"
+              ],
               "forwardMcp": true
             }
           ],
@@ -396,7 +426,9 @@
               },
               "env": {
                 "type": "object",
-                "additionalProperties": { "type": "string" },
+                "additionalProperties": {
+                  "type": "string"
+                },
                 "description": "Extra environment variables when spawning the agent"
               }
             }
@@ -407,7 +439,9 @@
           "default": [],
           "description": "Deprecated — use acpNakedev.agents",
           "deprecationMessage": "Use acpNakedev.agents instead.",
-          "items": { "type": "object" }
+          "items": {
+            "type": "object"
+          }
         }
       }
     }
@@ -424,7 +458,8 @@
   "dependencies": {
     "@agentclientprotocol/sdk": "^0.28.0",
     "marked": "^15.0.0",
-    "sanitize-html": "^2.17.0"
+    "sanitize-html": "^2.17.0",
+    "shiki": "^4.2.0"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.2",

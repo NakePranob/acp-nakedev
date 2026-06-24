@@ -19,6 +19,9 @@ import { getShowThoughts } from '../core/extensionConfig';
 import { isSafeExternalUrl } from '../utils/safeUrl';
 import { isSystemSlashCommand } from '../utils/systemCommands';
 import { renderMarkdown } from './markdown';
+import type { PermissionRequestView } from '../handlers/permission';
+import { ChangesReviewPanel, type ReviewedChange } from './changesReviewPanel';
+import { highlightLines } from './syntaxHighlighter';
 
 interface ToolState {
   title: string;
@@ -26,8 +29,40 @@ interface ToolState {
   kind?: string;
 }
 
+function replaceFirst(source: string, search: string, replacement: string): string {
+  if (!search) {
+    return source;
+  }
+  const index = source.indexOf(search);
+  if (index === -1) {
+    return source;
+  }
+  return source.slice(0, index) + replacement + source.slice(index + search.length);
+}
+
 export class ChatPanelProvider implements vscode.WebviewViewProvider {
   public static readonly viewType = Views.chat;
+  private static readonly replayableMessageTypes = new Set([
+    'clear',
+    'replay-user',
+    'replay-assistant-chunk',
+    'replay-assistant-finalize',
+    'user',
+    'turn-start',
+    'turn-end',
+    'assistant-chunk',
+    'assistant-finalize',
+    'thought-update',
+    'assistant-image',
+    'assistant-link',
+    'tool-upsert',
+    'plan-update',
+    'plan-removed',
+    'error',
+    'system-banner',
+    'system-banner-clear',
+    'permission-state',
+  ]);
 
   private view: vscode.WebviewView | undefined;
   private assistantBuffer = '';
@@ -37,6 +72,10 @@ export class ChatPanelProvider implements vscode.WebviewViewProvider {
   private replayMode = false;
   private replayAssistantBuffer = '';
   private pendingAttachments: PendingAttachment[] = [];
+  private uiEventLog: unknown[] = [];
+  private replayingUiState = false;
+  private diffSnapshotUris = new Map<string, vscode.Uri>();
+  private reviewPanel: ChangesReviewPanel | null = null;
 
   constructor(
     private readonly extensionUri: vscode.Uri,
@@ -44,6 +83,7 @@ export class ChatPanelProvider implements vscode.WebviewViewProvider {
     private readonly sessionUpdateHandler: SessionUpdateHandler,
   ) {
     this.sessionUpdateHandler.addListener((update) => this.handleSessionUpdate(update));
+    this.sessionManager.addPermissionListener(() => this.syncPendingPermissions());
     this.sessionManager.onDidChange(() => {
       void vscode.commands.executeCommand(
         'setContext',
@@ -73,13 +113,23 @@ export class ChatPanelProvider implements vscode.WebviewViewProvider {
     webviewView.webview.html = this.getHtml(webviewView.webview);
     this.postState();
     this.postConfig();
+    this.postAttachments();
+
+    webviewView.onDidDispose(() => {
+      if (this.view === webviewView) {
+        this.view = undefined;
+      }
+    });
 
     webviewView.webview.onDidReceiveMessage(async (message) => {
       try {
         switch (message.type) {
           case 'ready':
+            this.rehydrateWebview();
             this.postState();
             this.postConfig();
+            this.postAttachments();
+            this.syncPendingPermissions();
             break;
           case 'send':
             await this.handleSend(String(message.text ?? ''));
@@ -189,6 +239,75 @@ export class ChatPanelProvider implements vscode.WebviewViewProvider {
             }
             break;
           }
+          case 'permission-select':
+            this.sessionManager.resolvePermissionRequest(
+              Number(message.requestId),
+              String(message.optionId ?? ''),
+            );
+            this.syncPendingPermissions();
+            break;
+          case 'permission-cancel':
+            this.sessionManager.resolvePermissionRequest(Number(message.requestId));
+            this.syncPendingPermissions();
+            break;
+          case 'permission-open-diff':
+            await this.sessionManager.openPermissionDiff(Number(message.requestId));
+            break;
+          case 'permission-settings':
+            await vscode.commands.executeCommand(
+              'workbench.action.openSettings',
+              'acpNakedev.autoApprovePermissions',
+            );
+            break;
+          case 'change-open-file':
+            await this.openChangedFile(String(message.path ?? ''));
+            break;
+          case 'change-open-diff':
+            await this.openChangeDiff(
+              String(message.path ?? ''),
+              String(message.oldText ?? ''),
+              String(message.newText ?? ''),
+            );
+            break;
+          case 'changes-review-all':
+            await this.openChangesReviewPanel(
+              Array.isArray(message.changes)
+                ? message.changes.map((entry: unknown) => ({
+                    path: String((entry as { path?: string }).path ?? ''),
+                    oldText: String((entry as { oldText?: string }).oldText ?? ''),
+                    newText: String((entry as { newText?: string }).newText ?? ''),
+                    addedLines: Number((entry as { addedLines?: number }).addedLines ?? 0),
+                    removedLines: Number((entry as { removedLines?: number }).removedLines ?? 0),
+                    undone: Boolean((entry as { undone?: boolean }).undone),
+                  }))
+                : [],
+            );
+            break;
+          case 'change-reject':
+            await this.rejectChange(String(message.path ?? ''), String(message.oldText ?? ''));
+            break;
+          case 'change-undo-file':
+            await this.rejectSingleChange(
+              String(message.path ?? ''),
+              String(message.oldText ?? ''),
+            );
+            break;
+          case 'changes-undo':
+            await this.rejectAllChanges(
+              Array.isArray(message.changes)
+                ? message.changes.map((entry: unknown) => ({
+                    path: String((entry as { path?: string }).path ?? ''),
+                    oldText: String((entry as { oldText?: string }).oldText ?? ''),
+                  }))
+                : [],
+            );
+            break;
+          case 'copy-text':
+            await vscode.env.clipboard.writeText(String(message.text ?? ''));
+            break;
+          case 'error-action':
+            await this.handleErrorAction(String(message.action ?? ''));
+            break;
         }
       } catch (error) {
         logError('Webview message failed', error);
@@ -223,16 +342,19 @@ export class ChatPanelProvider implements vscode.WebviewViewProvider {
   }
 
   notifyConnected(): void {
+    this.clearSystemBanner();
     this.postConfig();
     this.postState();
   }
 
   notifyDisconnected(): void {
+    this.showSystemBanner('status', 'Agent disconnected', 'Reconnect to continue this session.');
     this.postConfig();
     this.postState();
   }
 
   async onAgentSwitched(): Promise<void> {
+    this.showSystemBanner('info', 'Switching agent', 'Restoring the active session context.');
     this.postConfig();
     this.postState();
 
@@ -240,6 +362,7 @@ export class ChatPanelProvider implements vscode.WebviewViewProvider {
     if (!session?.sessionId) {
       this.replayMode = false;
       this.postMessage({ type: 'clear' });
+      this.showSystemBanner('success', 'Agent ready', 'Started a fresh workspace context.');
       return;
     }
 
@@ -249,9 +372,19 @@ export class ChatPanelProvider implements vscode.WebviewViewProvider {
       this.postConfig();
       this.postState();
       this.finishReplay();
+      this.showSystemBanner(
+        'success',
+        'Session restored',
+        `${session.title ?? session.sessionId.slice(0, 8)} is ready on ${this.sessionManager.getUiConfig().agentName}.`,
+      );
     } catch (error) {
       this.replayMode = false;
       logError('Resume session after agent switch failed', error);
+      this.showSystemBanner(
+        'warning',
+        'Could not restore previous session',
+        'You can start a new chat or reconnect and try again.',
+      );
       this.postMessage({
         type: 'error',
         text: error instanceof Error ? error.message : String(error),
@@ -266,6 +399,7 @@ export class ChatPanelProvider implements vscode.WebviewViewProvider {
   notifyNewSession(): void {
     this.replayMode = false;
     this.postMessage({ type: 'clear' });
+    this.showSystemBanner('success', 'New session started', 'You are working in a fresh chat.');
     this.postConfig();
     this.postState();
     void this.refreshSessionList({ reset: true });
@@ -273,6 +407,12 @@ export class ChatPanelProvider implements vscode.WebviewViewProvider {
 
   notifySessionOpened(): void {
     this.finishReplay();
+    const session = this.sessionManager.getSession();
+    this.showSystemBanner(
+      'success',
+      'Session loaded',
+      session?.title ?? session?.sessionId?.slice(0, 8) ?? 'Active session restored.',
+    );
     this.postConfig();
     this.postState();
   }
@@ -381,6 +521,16 @@ export class ChatPanelProvider implements vscode.WebviewViewProvider {
     if (!trimmed && !hasAttachments) {
       return;
     }
+    if (this.sessionManager.isTurnInProgress() || this.turnActive) {
+      this.showSystemBanner(
+        'info',
+        'Turn in progress',
+        'Wait for the current response to finish before retrying or sending another message.',
+      );
+      this.postState();
+      this.postConfig();
+      return;
+    }
 
     this.beginTurn();
     if (!isSystemSlashCommand(trimmed) && trimmed) {
@@ -392,8 +542,10 @@ export class ChatPanelProvider implements vscode.WebviewViewProvider {
 
     try {
       if (!this.sessionManager.isConnected()) {
+        this.showSystemBanner('info', 'Connecting agent', 'Preparing the active agent and session.');
         await this.sessionManager.connect();
       } else if (!this.sessionManager.getSession()) {
+        this.showSystemBanner('info', 'Creating session', 'Preparing a fresh session for this workspace.');
         await this.sessionManager.newSession();
         this.notifyNewSession();
       }
@@ -404,9 +556,11 @@ export class ChatPanelProvider implements vscode.WebviewViewProvider {
       await this.sessionManager.sendPrompt(trimmed, this.pendingAttachments);
       this.pendingAttachments = [];
       this.postAttachments();
+      this.clearSystemBanner();
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       this.postMessage({ type: 'error', text: message });
+      this.showSystemBanner('warning', 'Turn failed', message);
       logError('sendPrompt failed', error);
     } finally {
       this.endTurn();
@@ -466,13 +620,18 @@ export class ChatPanelProvider implements vscode.WebviewViewProvider {
         if (content.type === 'text' && content.text) {
           if (this.replayMode) {
             this.replayAssistantBuffer += content.text;
-            this.postMessage({ type: 'replay-assistant-chunk', text: content.text });
+            this.postMessage({
+              type: 'replay-assistant-chunk',
+              text: content.text,
+              html: renderMarkdown(this.replayAssistantBuffer),
+            });
           } else {
             this.assistantBuffer += content.text;
             this.postMessage({
               type: 'assistant-chunk',
               delta: content.text,
               streaming: true,
+              html: renderMarkdown(this.assistantBuffer),
             });
           }
         } else if (content.type === 'image' && content.data) {
@@ -626,11 +785,276 @@ export class ChatPanelProvider implements vscode.WebviewViewProvider {
       crashed: this.sessionManager.isAgentCrashed(),
       sessionId: session?.sessionId?.slice(0, 8) ?? null,
       sessionTitle: session?.title ?? null,
+      sessionCwd: session?.cwd ?? this.defaultCwd(),
     });
   }
 
+  showSystemBanner(kind: 'info' | 'success' | 'warning' | 'status', title: string, detail?: string): void {
+    this.postMessage({ type: 'system-banner', kind, title, detail: detail ?? '' });
+  }
+
+  clearSystemBanner(): void {
+    this.postMessage({ type: 'system-banner-clear' });
+  }
+
+  private syncPendingPermissions(): void {
+    const sessionId = this.sessionManager.getSession()?.sessionId ?? null;
+    const requests = this.sessionManager.getPendingPermissionRequests(sessionId);
+    this.postMessage({
+      type: 'permission-state',
+      requests: requests.map((request: PermissionRequestView) => ({
+        id: request.id,
+        sessionId: request.sessionId,
+        title: request.title,
+        detail: request.detail,
+        hasDiff: Boolean(request.diffPreview),
+        changedFiles: request.changedFiles,
+        addedLines: request.addedLines,
+        removedLines: request.removedLines,
+        options: request.options,
+      })),
+    });
+    if (requests.length > 0) {
+      this.clearSystemBanner();
+    } else if (!this.sessionManager.isTurnInProgress()) {
+      this.clearSystemBanner();
+    }
+  }
+
+  private async handleErrorAction(action: string): Promise<void> {
+    if (action === 'reconnect') {
+      await vscode.commands.executeCommand(Commands.connect);
+      return;
+    }
+    if (action === 'new-session') {
+      await vscode.commands.executeCommand(Commands.newSession);
+      return;
+    }
+    if (action === 'show-log') {
+      await vscode.commands.executeCommand(Commands.showLog);
+      return;
+    }
+    if (action === 'open-settings') {
+      await vscode.commands.executeCommand(Commands.openSettings);
+    }
+  }
+
+  private async openChangedFile(filePath: string): Promise<void> {
+    if (!filePath) {
+      return;
+    }
+    const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(filePath));
+    await vscode.window.showTextDocument(doc, { preview: true, preserveFocus: false });
+  }
+
+  private async openChangeDiff(filePath: string, oldText: string, newText: string): Promise<void> {
+    if (!filePath) {
+      return;
+    }
+    const synthesized = await this.synthesizeFullFileDiff(filePath, oldText, newText);
+
+    if (synthesized) {
+      const beforeUri = await this.writeDiffSnapshot(filePath, synthesized.before);
+      const rightUri = vscode.Uri.file(filePath);
+      await vscode.commands.executeCommand(
+        'vscode.diff',
+        beforeUri,
+        rightUri,
+        `Code change: ${path.basename(filePath)}`,
+        { preview: true, preserveFocus: false },
+      );
+      return;
+    }
+
+    const left = await vscode.workspace.openTextDocument({ content: oldText, language: 'plaintext' });
+    const right = await vscode.workspace.openTextDocument({ content: newText, language: 'plaintext' });
+    await vscode.commands.executeCommand(
+      'vscode.diff',
+      left.uri,
+      right.uri,
+      `Code change: ${path.basename(filePath)}`,
+      { preview: true, preserveFocus: false },
+    );
+  }
+
+  private async writeDiffSnapshot(filePath: string, content: string): Promise<vscode.Uri> {
+    const existing = this.diffSnapshotUris.get(filePath);
+    if (existing) {
+      try {
+        await vscode.workspace.fs.delete(existing);
+      } catch {
+        // Ignore stale snapshot cleanup failures.
+      }
+    }
+
+    const parsed = path.parse(filePath);
+    const snapshotName = `.${parsed.name}.acp-before${parsed.ext || '.txt'}`;
+    const snapshotUri = vscode.Uri.file(path.join(parsed.dir, snapshotName));
+    await vscode.workspace.fs.writeFile(snapshotUri, Buffer.from(content, 'utf-8'));
+    this.diffSnapshotUris.set(filePath, snapshotUri);
+    return snapshotUri;
+  }
+
+  private async synthesizeFullFileDiff(
+    filePath: string,
+    oldText: string,
+    newText: string,
+  ): Promise<{ before: string; after: string } | null> {
+    try {
+      const currentDoc = await vscode.workspace.openTextDocument(vscode.Uri.file(filePath));
+      const current = currentDoc.getText();
+
+      if (newText && current.includes(newText)) {
+        return {
+          before: replaceFirst(current, newText, oldText),
+          after: current,
+        };
+      }
+
+      if (oldText && current.includes(oldText)) {
+        return {
+          before: current,
+          after: replaceFirst(current, oldText, newText),
+        };
+      }
+
+      return null;
+    } catch {
+      return null;
+    }
+  }
+
+  private async detectLanguageForPath(filePath: string): Promise<string> {
+    try {
+      const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(filePath));
+      return doc.languageId || 'plaintext';
+    } catch {
+      return 'plaintext';
+    }
+  }
+
+  private async rejectChange(filePath: string, oldText: string): Promise<void> {
+    if (!filePath) {
+      return;
+    }
+    await vscode.workspace.fs.writeFile(vscode.Uri.file(filePath), Buffer.from(oldText, 'utf-8'));
+    this.showSystemBanner('status', 'Change rejected', `${filePath} was restored from the captured previous content.`);
+    await this.openChangedFile(filePath);
+  }
+
+  private async rejectSingleChange(filePath: string, oldText: string): Promise<void> {
+    if (!filePath) {
+      return;
+    }
+    await vscode.workspace.fs.writeFile(vscode.Uri.file(filePath), Buffer.from(oldText, 'utf-8'));
+    this.postMessage({ type: 'changes-undone', paths: [filePath] });
+    this.showSystemBanner('status', 'File undone', `${filePath} was restored from the captured previous content.`);
+    await this.openChangedFile(filePath);
+  }
+
+  private async rejectAllChanges(changes: Array<{ path: string; oldText: string }>): Promise<void> {
+    const valid = changes.filter((change) => change.path);
+    if (!valid.length) {
+      return;
+    }
+
+    for (const change of valid) {
+      await vscode.workspace.fs.writeFile(
+        vscode.Uri.file(change.path),
+        Buffer.from(change.oldText, 'utf-8'),
+      );
+    }
+
+    this.postMessage({ type: 'changes-undone', paths: valid.map((change) => change.path) });
+    this.showSystemBanner(
+      'status',
+      'Changes undone',
+      `${valid.length} file${valid.length === 1 ? '' : 's'} restored from the captured previous content.`,
+    );
+
+    await this.openChangedFile(valid[0].path);
+  }
+
+  private async openChangesReviewPanel(changes: ReviewedChange[]): Promise<void> {
+    const valid = changes.filter((change) => change.path);
+    if (!valid.length) {
+      return;
+    }
+    const highlighted = await Promise.all(
+      valid.map(async (change) => {
+        const languageId = await this.detectLanguageForPath(change.path);
+        return {
+          ...change,
+          languageId,
+          oldHighlightedLines: await highlightLines(change.oldText, languageId),
+          newHighlightedLines: await highlightLines(change.newText, languageId),
+        };
+      }),
+    );
+    this.reviewPanel = ChangesReviewPanel.createOrShow(
+      this.extensionUri,
+      'Code changes',
+      highlighted,
+      {
+        onOpenDiff: async (change) => this.openChangeDiff(change.path, change.oldText, change.newText),
+        onOpenFile: async (filePath) => this.openChangedFile(filePath),
+        onUndoFile: async (change) => this.rejectSingleChange(change.path, change.oldText),
+      },
+    );
+  }
+
   private postMessage(payload: unknown): void {
+    if (
+      this.reviewPanel &&
+      payload &&
+      typeof payload === 'object' &&
+      (payload as { type?: string }).type === 'changes-undone'
+    ) {
+      this.reviewPanel.markUndone(
+        Array.isArray((payload as { paths?: unknown[] }).paths)
+          ? (payload as { paths: unknown[] }).paths.map((item) => String(item))
+          : [],
+      );
+    }
+    this.recordUiMessage(payload);
     void this.view?.webview.postMessage(payload);
+  }
+
+  private recordUiMessage(payload: unknown): void {
+    if (this.replayingUiState) {
+      return;
+    }
+    const type =
+      payload && typeof payload === 'object' && 'type' in payload
+        ? String((payload as { type?: string }).type ?? '')
+        : '';
+    if (!ChatPanelProvider.replayableMessageTypes.has(type)) {
+      return;
+    }
+    if (type === 'clear') {
+      this.uiEventLog = [this.clonePayload(payload)];
+      return;
+    }
+    this.uiEventLog.push(this.clonePayload(payload));
+  }
+
+  private rehydrateWebview(): void {
+    if (!this.uiEventLog.length) {
+      return;
+    }
+    this.replayingUiState = true;
+    try {
+      void this.view?.webview.postMessage({ type: 'clear' });
+      for (const event of this.uiEventLog) {
+        void this.view?.webview.postMessage(this.clonePayload(event));
+      }
+    } finally {
+      this.replayingUiState = false;
+    }
+  }
+
+  private clonePayload<T>(payload: T): T {
+    return JSON.parse(JSON.stringify(payload)) as T;
   }
 
   private getAttachmentIconsSprite(): string {
@@ -677,7 +1101,15 @@ export class ChatPanelProvider implements vscode.WebviewViewProvider {
     </header>
     <div id="agent-menu" class="popover-menu hidden"></div>
     <div id="session-menu" class="popover-menu session-menu hidden"></div>
+    <div id="system-banner" class="system-banner hidden"></div>
     <div id="messages" class="messages" style="--empty-bg: url('${emptyBgUri}')"></div>
+    <div id="todo-dock" class="todo-dock hidden">
+      <button id="todo-dock-toggle" class="todo-dock-toggle" type="button" aria-expanded="true">
+        <span class="todo-dock-title">Current todo</span>
+        <span id="todo-dock-meta" class="todo-dock-meta"></span>
+      </button>
+      <div id="todo-dock-body" class="todo-dock-body"></div>
+    </div>
     <div class="composer-shell">
       <div id="suggest-menu" class="suggest-menu hidden"></div>
       <div id="attach-popover" class="popover-panel hidden"></div>
@@ -697,7 +1129,6 @@ export class ChatPanelProvider implements vscode.WebviewViewProvider {
             </button>
           </div>
           <div class="toolbar-right">
-            <button id="cancel" class="icon-btn hidden" type="button" title="Cancel turn">■</button>
             <button id="send" class="send-btn" type="button" title="Send (Enter)">↑</button>
           </div>
         </div>

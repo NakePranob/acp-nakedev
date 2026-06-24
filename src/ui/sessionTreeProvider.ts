@@ -36,13 +36,14 @@ export class SessionTreeItem extends vscode.TreeItem {
     public readonly sessionId: string,
     label: string,
     description: string | undefined,
+    tooltip: string,
     public readonly source: 'agent' | 'local',
     isActive: boolean,
   ) {
     super(label, vscode.TreeItemCollapsibleState.None);
     this.contextValue = source === 'local' ? 'session-local' : 'session-agent';
     this.description = description;
-    this.tooltip = `Session ${sessionId}`;
+    this.tooltip = tooltip;
     this.iconPath = isActive
       ? new vscode.ThemeIcon('circle-filled', new vscode.ThemeColor('testing.iconPassed'))
       : new vscode.ThemeIcon('comment-discussion');
@@ -197,6 +198,11 @@ export class SessionTreeProvider implements vscode.TreeDataProvider<TreeNode> {
       session.sessionId,
       label,
       relativeTime(session.updatedAt ?? undefined),
+      [
+        label,
+        `Session ${shortId(session.sessionId)}`,
+        session.updatedAt ? `Updated ${relativeTime(session.updatedAt)}` : 'Recent agent session',
+      ].join('\n'),
       source,
       session.sessionId === activeId,
     );
@@ -211,6 +217,14 @@ export class SessionTreeProvider implements vscode.TreeDataProvider<TreeNode> {
       entry.sessionId,
       label,
       relativeTime(entry.lastActiveAt),
+      [
+        label,
+        `Session ${shortId(entry.sessionId)}`,
+        entry.firstPrompt ? `Started with: ${entry.firstPrompt.trim().slice(0, 120)}` : '',
+        entry.lastActiveAt ? `Last active ${relativeTime(entry.lastActiveAt)}` : '',
+      ]
+        .filter(Boolean)
+        .join('\n'),
       'local',
       entry.sessionId === activeId,
     );

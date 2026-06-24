@@ -81,6 +81,7 @@ export function activate(context: vscode.ExtensionContext): void {
       ) {
         try {
           await sessionManager.syncActiveAgentFromSettings();
+          await sessionManager.ensureAgentReady();
           await chatPanel.onAgentSwitched();
           sessionTree?.invalidateList();
         } catch (error) {
@@ -113,6 +114,7 @@ async function connect(): Promise<void> {
 
   const agentName = getActiveAgentDisplayName();
   try {
+    chatPanel.showSystemBanner('info', 'Connecting agent', `Starting ${agentName} for this workspace.`);
     await vscode.window.withProgress(
       {
         location: vscode.ProgressLocation.Notification,
@@ -135,6 +137,11 @@ async function connect(): Promise<void> {
     await chatPanel.refreshSessionList({ reset: true });
   } catch (error) {
     logError('Connect failed', error);
+    chatPanel.showSystemBanner(
+      'warning',
+      'Connection failed',
+      error instanceof Error ? error.message : String(error),
+    );
     vscode.window.showErrorMessage(
       `Failed to connect to ${agentName}: ${error instanceof Error ? error.message : String(error)}`,
     );
@@ -154,6 +161,7 @@ async function newSession(): Promise<void> {
   }
 
   try {
+    chatPanel.showSystemBanner('info', 'Starting new session', 'Preparing a clean chat for the current agent.');
     if (!sessionManager.isConnected()) {
       await connect();
     }
@@ -175,6 +183,7 @@ async function openSession(sessionId: string): Promise<void> {
 
   const agentName = getActiveAgentDisplayName();
   try {
+    chatPanel.showSystemBanner('info', 'Opening session', `Loading ${sessionId.slice(0, 8)} on ${agentName}.`);
     chatPanel.beginReplay();
     await vscode.window.withProgress(
       {
@@ -292,6 +301,8 @@ async function switchAgentById(agentId: string): Promise<void> {
   if (!sessionManager || !chatPanel || !agentId) {
     return;
   }
+  const activeSessionManager = sessionManager;
+  const activeChatPanel = chatPanel;
 
   const registry = getAgentRegistry();
   const agent = registry.agents.find((a) => a.id === agentId);
@@ -300,7 +311,8 @@ async function switchAgentById(agentId: string): Promise<void> {
   }
 
   try {
-    await sessionManager.switchAgent(agentId);
+    await activeSessionManager.switchAgent(agentId);
+    activeChatPanel.showSystemBanner('info', 'Switching agent', `Connecting ${agent.displayName}.`);
     await vscode.window.withProgress(
       {
         location: vscode.ProgressLocation.Notification,
@@ -308,7 +320,8 @@ async function switchAgentById(agentId: string): Promise<void> {
         cancellable: false,
       },
       async () => {
-        await chatPanel?.onAgentSwitched();
+        await activeSessionManager.ensureAgentReady();
+        await activeChatPanel.onAgentSwitched();
       },
     );
     sessionTree?.invalidateList();
